@@ -1,3 +1,4 @@
+mod agy_usage;
 mod ai_translate;
 mod cli_translate;
 mod commands;
@@ -1299,6 +1300,7 @@ pub fn run() {
             commands::get_hermes_stats,
             commands::is_hermes_available,
             commands::get_teamai_usage,
+            commands::get_agy_usage,
             commands::is_teamai_available,
             commands::get_preferences,
             commands::set_preferences,

@@ -24,6 +24,7 @@ use crate::providers::pi::PiProvider;
 use crate::providers::pricing;
 use crate::providers::traits::TokenProvider;
 use crate::providers::types::{AiKeys, AllStats, UserPreferences};
+use crate::agy_usage::{self, AgyUsage};
 use crate::teamai_usage::{self, TeamAIUsage};
 use crate::fx_rates::{self, FxRates};
 use crate::oauth_usage::{self, ClaudeSubscription};
@@ -190,6 +191,16 @@ pub async fn get_grok_usage() -> Option<GrokCredits> {
     .await
     .ok()
     .flatten()
+}
+
+/// Gemini 5h / weekly quota from `agy usage`. Spawns the CLI, which calls
+/// the network, so it runs off the async runtime.
+#[tauri::command]
+pub async fn get_agy_usage() -> Option<AgyUsage> {
+    tauri::async_runtime::spawn_blocking(agy_usage::read_usage)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Per-account quota table from a local TeamAI install. Plain file reads plus

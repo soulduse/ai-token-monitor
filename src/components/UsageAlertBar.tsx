@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useOAuthUsage } from "../hooks/useOAuthUsage";
 import { useGrokUsage } from "../hooks/useGrokUsage";
+import { useAgyUsage } from "../hooks/useAgyUsage";
 import { useTeamAIUsage } from "../hooks/useTeamAIUsage";
 import { useTokenStats } from "../hooks/useTokenStats";
 import { useToday } from "../hooks/useToday";
@@ -1110,6 +1111,8 @@ export function UsageAlertBar() {
   const { stats: codexStats } = useTokenStats("codex");
   const showGrok = prefs.include_grok;
   const { credits: grokCredits } = useGrokUsage(showGrok);
+  const showAgy = prefs.include_agy;
+  const { usage: agyUsage } = useAgyUsage(showAgy);
   const { usage: teamai, installed: teamaiInstalled, refresh: refreshTeamAI } = useTeamAIUsage(prefs.include_teamai);
   const todayStr = useToday();
   const t = useI18n();
@@ -1160,8 +1163,9 @@ export function UsageAlertBar() {
   };
 
   const hasGrokCredits = showGrok && (grokCredits?.credit_usage_percent != null || !!grokCredits?.subscription_tier);
+  const hasAgyUsage = showAgy && !!(agyUsage?.five_hour || agyUsage?.weekly);
 
-  if (!showClaude && !showCodex && !showGrok) return null;
+  if (!showClaude && !showCodex && !showGrok && !hasAgyUsage) return null;
 
   const codexToday = summarizeCodexStats(codexStats, todayStr, 1);
   const codexWeek = summarizeCodexStats(codexStats, todayStr, 7);
@@ -1185,7 +1189,7 @@ export function UsageAlertBar() {
   // Codex is also on, the same enable affordance is rendered inline further
   // down via showClaudePrompt → ClaudeTrackingPrompt, so this branch is
   // deliberately gated on !showCodex to avoid a duplicate prompt.
-  if (showClaude && !prefs.usage_tracking_enabled && !showCodex && !showGrok && !teamaiClaude) {
+  if (showClaude && !prefs.usage_tracking_enabled && !showCodex && !showGrok && !hasAgyUsage && !teamaiClaude) {
     return (
       <div style={{
         background: "var(--bg-card)",
@@ -1231,7 +1235,7 @@ export function UsageAlertBar() {
     );
   }
 
-  if (!showClaude && !hasCodexData && !hasGrokCredits && !teamaiCodex) return null;
+  if (!showClaude && !hasCodexData && !hasGrokCredits && !hasAgyUsage && !teamaiCodex) return null;
 
   const { five_hour, seven_day, seven_day_models, extra_usage, is_stale } = usage ?? {};
 
@@ -1256,7 +1260,7 @@ export function UsageAlertBar() {
     !hasClaudeData &&
     oauthStatus === "unavailable";
   const showTeamAI = teamaiClaude || teamaiCodex;
-  if (!hasClaudeData && !showClaudePrompt && !showClaudeUnavailable && !showTeamAI && !showCodexBlock && !hasGrokCredits) return null;
+  if (!hasClaudeData && !showClaudePrompt && !showClaudeUnavailable && !showTeamAI && !showCodexBlock && !hasGrokCredits && !hasAgyUsage) return null;
   // Only alongside single-account gauges TeamAI would replace, only when it is
   // definitely not installed, and never again once dismissed. It never makes
   // the card render on its own.
@@ -1416,6 +1420,28 @@ export function UsageAlertBar() {
               label={t("usageAlert.grokOnDemand")}
               utilization={Math.min((grokCredits.on_demand_used / grokCredits.on_demand_cap) * 100, 100)}
               subtitle={`${grokCredits.on_demand_used.toFixed(1)} / ${grokCredits.on_demand_cap.toFixed(1)}`}
+            />
+          )}
+        </div>
+      )}
+
+      {(hasClaudeData || showClaudePrompt || showClaudeUnavailable || showTeamAI || showCodexBlock || hasGrokCredits) && hasAgyUsage && <SectionDivider />}
+
+      {hasAgyUsage && agyUsage && (
+        <div>
+          <ProviderHeader label={t("usageAlert.agy")} showResetFormatToggle />
+          {agyUsage.five_hour && (
+            <UsageRow
+              label={t("usageAlert.session")}
+              utilization={agyUsage.five_hour.used_percent}
+              subtitle={formatResetTime(agyUsage.five_hour.resets_at, t, prefs.reset_time_format, prefs.language)}
+            />
+          )}
+          {agyUsage.weekly && (
+            <UsageRow
+              label={t("usageAlert.weekly")}
+              utilization={agyUsage.weekly.used_percent}
+              subtitle={formatResetTime(agyUsage.weekly.resets_at, t, prefs.reset_time_format, prefs.language)}
             />
           )}
         </div>
