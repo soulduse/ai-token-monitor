@@ -99,6 +99,18 @@ export function viewIncludesProvider(view: LeaderboardView, provider: Leaderboar
 }
 
 /** SuperGrok / unified-billing snapshot from Grok CLI's rolling log. */
+export interface AgyWindow {
+  /** 0–100 */
+  used_percent: number;
+  resets_at: string | null;
+}
+
+/** Antigravity CLI Gemini quota from `agy usage`. */
+export interface AgyUsage {
+  five_hour: AgyWindow | null;
+  weekly: AgyWindow | null;
+}
+
 export interface GrokCredits {
   subscription_tier: string | null;
   /** 0–100 */

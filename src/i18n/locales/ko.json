@@ -304,6 +304,7 @@
   "usageAlert.claude": "Claude Code",
   "usageAlert.codex": "Codex",
   "usageAlert.grok": "Grok",
+  "usageAlert.agy": "Antigravity (Gemini)",
   "usageAlert.grokOnDemand": "온디맨드",
   "usageAlert.session": "세션 (5시간)",
   "usageAlert.weekly": "주간",

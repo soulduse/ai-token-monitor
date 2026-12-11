@@ -304,6 +304,7 @@
   "usageAlert.claude": "Claude Code",
   "usageAlert.codex": "Codex",
   "usageAlert.grok": "Grok",
+  "usageAlert.agy": "Antigravity (Gemini)",
   "usageAlert.grokOnDemand": "On-demand",
   "usageAlert.session": "Session (5h)",
   "usageAlert.weekly": "Weekly",
