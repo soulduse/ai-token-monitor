@@ -193,7 +193,7 @@ pub async fn get_grok_usage() -> Option<GrokCredits> {
     .flatten()
 }
 
-/// Gemini 5h / weekly quota from `agy usage`. Spawns the CLI, which calls
+/// Antigravity 5h / weekly quota per model family from `agy usage`. Spawns the CLI, which calls
 /// the network, so it runs off the async runtime.
 #[tauri::command]
 pub async fn get_agy_usage() -> Option<AgyUsage> {

@@ -1163,7 +1163,7 @@ export function UsageAlertBar() {
   };
 
   const hasGrokCredits = showGrok && (grokCredits?.credit_usage_percent != null || !!grokCredits?.subscription_tier);
-  const hasAgyUsage = showAgy && !!(agyUsage?.five_hour || agyUsage?.weekly);
+  const hasAgyUsage = showAgy && !!agyUsage?.groups.length;
 
   if (!showClaude && !showCodex && !showGrok && !hasAgyUsage) return null;
 
@@ -1429,21 +1429,25 @@ export function UsageAlertBar() {
 
       {hasAgyUsage && agyUsage && (
         <div>
-          <ProviderHeader label={t("usageAlert.agy")} showResetFormatToggle />
-          {agyUsage.five_hour && (
-            <UsageRow
-              label={t("usageAlert.session")}
-              utilization={agyUsage.five_hour.used_percent}
-              subtitle={formatResetTime(agyUsage.five_hour.resets_at, t, prefs.reset_time_format, prefs.language)}
-            />
-          )}
-          {agyUsage.weekly && (
-            <UsageRow
-              label={t("usageAlert.weekly")}
-              utilization={agyUsage.weekly.used_percent}
-              subtitle={formatResetTime(agyUsage.weekly.resets_at, t, prefs.reset_time_format, prefs.language)}
-            />
-          )}
+          <ProviderHeader label={t("usageAlert.agy")} showResetFormatToggle stale={agyUsage.is_stale} />
+          {agyUsage.groups.map((group) => (
+            <div key={group.name}>
+              {group.five_hour && (
+                <UsageRow
+                  label={`${group.name} · ${t("usageAlert.session")}`}
+                  utilization={group.five_hour.used_percent}
+                  subtitle={formatResetTime(group.five_hour.resets_at, t, prefs.reset_time_format, prefs.language)}
+                />
+              )}
+              {group.weekly && (
+                <UsageRow
+                  label={`${group.name} · ${t("usageAlert.weekly")}`}
+                  utilization={group.weekly.used_percent}
+                  subtitle={formatResetTime(group.weekly.resets_at, t, prefs.reset_time_format, prefs.language)}
+                />
+              )}
+            </div>
+          ))}
         </div>
       )}
 

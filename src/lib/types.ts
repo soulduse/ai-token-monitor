@@ -98,19 +98,27 @@ export function viewIncludesProvider(view: LeaderboardView, provider: Leaderboar
   return view === "combined" ? COMBINED_PROVIDERS.includes(provider) : view === provider;
 }
 
-/** SuperGrok / unified-billing snapshot from Grok CLI's rolling log. */
 export interface AgyWindow {
   /** 0–100 */
   used_percent: number;
   resets_at: string | null;
 }
 
-/** Antigravity CLI Gemini quota from `agy usage`. */
-export interface AgyUsage {
+/** One model family's quota (e.g. "Gemini", "Claude and GPT"). */
+export interface AgyQuotaGroup {
+  name: string;
   five_hour: AgyWindow | null;
   weekly: AgyWindow | null;
 }
 
+/** Antigravity CLI quota from `agy usage`: Gemini first, then used families. */
+export interface AgyUsage {
+  groups: AgyQuotaGroup[];
+  /** The latest CLI call failed; this is the last good snapshot. */
+  is_stale: boolean;
+}
+
+/** SuperGrok / unified-billing snapshot from Grok CLI's rolling log. */
 export interface GrokCredits {
   subscription_tier: string | null;
   /** 0–100 */
