@@ -505,22 +505,9 @@ fn get_all_watch_dirs() -> Vec<PathBuf> {
     };
     let mut dirs: Vec<PathBuf> = prefs.config_dirs.iter().map(|d| expand(d).join("projects")).collect();
 
-    // Add Codex session directories from preferences
-    // Always include ~/.codex because CodexProvider::new() unconditionally prepends it
-    let default_codex = home.join(".codex");
-    let mut codex_seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-    for codex_dir in &prefs.codex_dirs {
-        let expanded = expand(codex_dir);
-        let canonical = expanded.canonicalize().unwrap_or_else(|_| expanded.clone());
-        codex_seen.insert(canonical);
-        dirs.push(expanded.join("sessions"));
-        dirs.push(expanded.join("archived_sessions"));
-    }
-    let default_canonical = default_codex.canonicalize().unwrap_or_else(|_| default_codex.clone());
-    if !codex_seen.contains(&default_canonical) {
-        dirs.push(default_codex.join("sessions"));
-        dirs.push(default_codex.join("archived_sessions"));
-    }
+    // Watch exactly the same roots used by the Codex scanner.
+    let codex = providers::codex::CodexProvider::new(prefs.codex_dirs.clone());
+    dirs.extend_from_slice(codex.session_roots());
 
     // Add OpenCode data directory
     let opencode_provider = providers::opencode::OpenCodeProvider::new();
