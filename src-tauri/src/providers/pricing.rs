@@ -2544,4 +2544,65 @@ mod tests {
         assert!((p.input - 0.10).abs() < 0.001, "gemini-2.5-flash-lite input must be $0.10/MTok, got ${}", p.input);
         assert!((p.output - 0.40).abs() < 0.001);
     }
+
+    // GLM-5.4 (API 2026-12-02, same $1.40/$4.40/$0.26 as GLM-5.3) canonicalizes
+    // to "glm-5-4", missing every 5.x row and landing on the bare "glm-5" row
+    // ($1.00/$3.20) — ~1.4x under-billed and mislabeled.
+    #[test]
+    fn glm_5_4_not_billed_as_glm_5() {
+        for id in ["glm-5.4", "glm-5-4", "zai/glm-5.4"] {
+            let p = get_glm_pricing(&normalize_model_id(id));
+            assert_eq!((p.input, p.output, p.cache_read), (1.40, 4.40, 0.26), "{id}");
+        }
+    }
+
+    // Image models: one output rate per row, so the image-output rate is used
+    // (the dominant output). gemini-nano-banana-3 (2026-12-08) fell to the
+    // bare "gemini" default ($1.25/$10) and gemini-3.1-flash-image to the
+    // "gemini-3" Pro row ($2/$12); gpt-image-2 matched nothing in codex and
+    // the Sonnet default in opencode.
+    #[test]
+    fn image_models_billed_at_their_own_rates() {
+        let cfg: PricingConfig = serde_json::from_str(EMBEDDED_PRICING).unwrap();
+        let tables = [cfg.gemini.as_ref().expect("gemini table"), cfg.opencode.as_ref().expect("opencode table")];
+        for table in tables {
+            for (id, label, input, output) in [
+                ("gemini-nano-banana-3", "Gemini Nano Banana 3", 1.50, 30.0),
+                ("google/gemini-nano-banana-3", "Gemini Nano Banana 3", 1.50, 30.0),
+                ("gemini-3.1-flash-image", "Gemini 3.1 Flash Image", 0.50, 60.0),
+            ] {
+                let entry = find_pricing(table, &canonical_model(id));
+                assert_eq!(entry.label, label, "{id}");
+                let e = entry.resolve_for("2026-12-16");
+                assert!((e.input - input).abs() < 0.001, "{id} input: {}", e.input);
+                assert!((e.output - output).abs() < 0.001, "{id} output: {}", e.output);
+            }
+        }
+        for model in ["gpt-image-2", "openai/gpt-image-2"] {
+            let p = get_codex_pricing(model);
+            assert_eq!((p.input, p.output, p.cached_input), (5.0, 30.0, 1.25), "{model}");
+            let o = get_opencode_pricing(model);
+            assert_eq!(o.tier_for(1_000), (5.0, 30.0, 1.25, 0.0), "{model}");
+        }
+    }
+
+    // OpenAI healthcare variants (2026-11-24 / 12-11) share their base model's
+    // Standard rates; the base rows must keep catching them by substring.
+    #[test]
+    fn codex_healthcare_variants_bill_as_base_model() {
+        for (id, input, output, cached) in [
+            ("gpt-6.3-astra-healthcare", 8.00, 40.00, 0.40),
+            ("gpt-6.2-astra-healthcare", 8.00, 40.00, 0.40),
+            ("gpt-6.2-sol-healthcare", 2.00, 10.00, 0.10),
+            ("gpt-6.1-sol-healthcare", 2.00, 10.00, 0.10),
+            ("gpt-6.1-terra-healthcare", 1.00, 5.00, 0.05),
+            ("gpt-6-astra-healthcare", 10.00, 50.00, 1.00),
+            ("gpt-6-luna-healthcare", 0.10, 0.50, 0.01),
+        ] {
+            let p = get_codex_pricing(id);
+            assert!((p.input - input).abs() < 0.001, "{id} input: {}", p.input);
+            assert!((p.output - output).abs() < 0.001, "{id}");
+            assert!((p.cached_input - cached).abs() < 0.001, "{id}");
+        }
+    }
 }
