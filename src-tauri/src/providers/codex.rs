@@ -179,14 +179,17 @@ struct CodexOAuthCredentials {
 // --- Provider ---
 
 pub struct CodexProvider {
-    #[allow(dead_code)]
-    primary_dir: PathBuf,
+    session_dirs: Vec<PathBuf>,
     all_dirs: Vec<PathBuf>,
 }
 
 impl CodexProvider {
     pub fn new(codex_dirs: Vec<String>) -> Self {
         let home = dirs::home_dir().unwrap_or_default();
+        Self::with_home(&home, codex_dirs, std::env::var_os("CODEX_HOME").map(PathBuf::from))
+    }
+
+    fn with_home(home: &Path, codex_dirs: Vec<String>, codex_home: Option<PathBuf>) -> Self {
         let primary = home.join(".codex");
         let mut all_dirs: Vec<PathBuf> = Vec::new();
         let mut seen: HashSet<PathBuf> = HashSet::new();
@@ -204,19 +207,26 @@ impl CodexProvider {
             all_dirs.insert(0, primary.clone());
         }
 
-        Self {
-            primary_dir: primary,
-            all_dirs,
+        // Discover session logs without changing OAuth credential selection.
+        let teamai = home.join(".config/teamai/codex-home");
+        let mut session_dirs = Vec::new();
+        let mut seen_roots = HashSet::new();
+        for dir in all_dirs.iter().chain(codex_home.iter()).chain([&teamai]) {
+            if dir.as_os_str().is_empty() {
+                continue;
+            }
+            for name in ["sessions", "archived_sessions"] {
+                let root = dir.join(name);
+                if seen_roots.insert(root.canonicalize().unwrap_or_else(|_| root.clone())) {
+                    session_dirs.push(root);
+                }
+            }
         }
+        Self { all_dirs, session_dirs }
     }
 
-    fn session_roots(&self) -> Vec<PathBuf> {
-        let mut roots = Vec::new();
-        for dir in &self.all_dirs {
-            roots.push(dir.join("sessions"));
-            roots.push(dir.join("archived_sessions"));
-        }
-        roots
+    pub(crate) fn session_roots(&self) -> &[PathBuf] {
+        &self.session_dirs
     }
 
     fn auth_file_candidates(&self) -> Vec<PathBuf> {
@@ -1312,6 +1322,24 @@ fn integer_field(value: &Value, key: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn teamai_and_custom_home_logs_are_discovered_once_without_adding_auth_paths() {
+        let home = std::env::temp_dir().join(format!("codex_roots_{}", std::process::id()));
+        let teamai = home.join(".config/teamai/codex-home");
+        let custom = home.join("custom");
+        let provider = CodexProvider::with_home(&home, vec![], Some(custom.clone()));
+        assert_eq!(provider.all_dirs, vec![home.join(".codex")]);
+        for dir in [home.join(".codex"), teamai.clone(), custom] {
+            for name in ["sessions", "archived_sessions"] {
+                assert!(provider.session_roots().contains(&dir.join(name)));
+            }
+        }
+        let provider = CodexProvider::with_home(
+            &home, vec![teamai.display().to_string()], Some(teamai),
+        );
+        assert_eq!(provider.session_roots().len(), 4);
+    }
 
     #[test]
     fn test_extract_date_from_path() {
