@@ -2063,9 +2063,12 @@ mod tests {
     // rows and fall to the bare "gpt-6" Astra row ($10/$50) — Astra over-billed
     // 1.25x and Sol 5x. Bare/unknown "gpt-6.2-*" ids bill as 6.2 Astra.
     #[test]
-    fn codex_gpt6_2_not_billed_as_gpt6_astra() {
+    fn codex_gpt6_2_and_6_3_not_billed_as_gpt6_astra() {
         let cfg: PricingConfig = serde_json::from_str(EMBEDDED_PRICING).unwrap();
         for (id, label, input, output, cached, hc_in, hc_out, hc_cached) in [
+            ("gpt-6.3-astra", "gpt-6.3-astra", 8.00, 40.00, 0.40, 16.00, 60.00, 0.80),
+            ("gpt-6-3-astra", "gpt-6.3-astra", 8.00, 40.00, 0.40, 16.00, 60.00, 0.80),
+            ("gpt-6.3", "gpt-6.3-astra", 8.00, 40.00, 0.40, 16.00, 60.00, 0.80),
             ("gpt-6.2-astra", "gpt-6.2-astra", 8.00, 40.00, 0.40, 16.00, 60.00, 0.80),
             ("gpt-6.2-sol", "gpt-6.2-sol", 2.00, 10.00, 0.10, 4.00, 15.00, 0.20),
             ("gpt-6.2-astra-law", "gpt-6.2-astra", 8.00, 40.00, 0.40, 16.00, 60.00, 0.80),
@@ -2088,7 +2091,10 @@ mod tests {
     }
 
     #[test]
-    fn opencode_gpt6_2_not_billed_as_gpt6_astra() {
+    fn opencode_gpt6_2_and_6_3_not_billed_as_gpt6_astra() {
+        let p = get_opencode_pricing("openai/gpt-6.3-astra");
+        assert_eq!(p.tier_for(272_000), (8.0, 40.0, 0.4, 10.0));
+        assert_eq!(p.tier_for(272_001), (16.0, 60.0, 0.8, 20.0));
         let p = get_opencode_pricing("openai/gpt-6.2-astra");
         assert_eq!(p.tier_for(272_000), (8.0, 40.0, 0.4, 10.0));
         assert_eq!(p.tier_for(300_000), (16.0, 60.0, 0.8, 20.0));
