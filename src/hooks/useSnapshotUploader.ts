@@ -191,6 +191,13 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
 
   const stateKey = user && deviceId ? `${user.id}:${provider}:${deviceId}` : null;
 
+  // A backfill may wait for another upload or be invoked by an old runner.
+  const activeKey = useRef<string | null>(null);
+  useEffect(() => {
+    activeKey.current = optedIn ? stateKey : null;
+    return () => { activeKey.current = null; };
+  }, [stateKey, optedIn]);
+
   // Auto upload: today only, 15min throttle, skipped if values unchanged.
   // If a stats change lands inside the throttle window, we don't drop it —
   // we defer it via `throttleRetryRef` so the very last observed value still
@@ -213,13 +220,12 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
       const fingerprint = payloadFingerprint(todayRow);
       const now = Date.now();
 
-      if (state.lastTodayPayload === fingerprint) return;
-
       if (state.pending) {
         await state.pending;
         if (!cancelled) throttleRetryRef.current = setTimeout(attempt, 500);
         return;
       }
+      if (state.lastTodayPayload === fingerprint) return;
       const wait = Math.max(state.retryAt ?? 0, state.lastUploadAt + MIN_AUTO_UPLOAD_INTERVAL_MS) - now;
       if (wait > 0) {
         throttleRetryRef.current = setTimeout(attempt, wait);
@@ -261,13 +267,18 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
   //   2. Manual "Upload my past data" button
   const manualBackfill = useCallback(
     async (days: number = BACKFILL_DAYS): Promise<boolean> => {
-      if (!supabase || !user || !optedIn || !stats || !deviceId || !stateKey) return false;
+      if (!supabase || !user || !optedIn || !deviceId || !stateKey) return false;
+      const state = getUploadState(stateKey);
+      while (state.pending) await state.pending;
+      // Build the backfill from the latest local values only after acquiring the slot.
+      const current = statsRef.current;
+      if (!current || activeKey.current !== stateKey) return false;
       const today = toLocalDateStr(new Date());
       const start = new Date();
       start.setDate(start.getDate() - (days - 1));
       const startStr = toLocalDateStr(start);
 
-      const rows: RowPayload[] = stats.daily
+      const rows: RowPayload[] = current.daily
         // Hydrated days are server-sourced — echoing them back would double-count
         // them under this device until the original device entry expires.
         .filter((d) => d.date >= startStr && d.date <= today && !d.hydrated)
@@ -279,10 +290,12 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
           sessions: d.sessions,
         }));
 
-      const staleDates = buildStaleDates(stats, today);
-      const ok = await callSyncRpc(user.id, provider, deviceId, rows, staleDates) === "ok";
+      const staleDates = buildStaleDates(current, today);
+      state.pending = callSyncRpc(user.id, provider, deviceId, rows, staleDates);
+      const ok = await state.pending === "ok";
+      state.pending = undefined;
       if (ok) {
-        const state = getUploadState(stateKey);
+        state.retryAt = 0;
         state.lastUploadAt = Date.now();
         state.lastCleanupAt = Date.now();
         const todayRow = rows.find((r) => r.date === today) ?? null;
@@ -291,7 +304,7 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
       }
       return ok;
     },
-    [user, optedIn, stats, deviceId, provider, stateKey],
+    [user, optedIn, deviceId, provider, stateKey],
   );
 
   return { manualBackfill, deviceId, ready: !!stateKey };

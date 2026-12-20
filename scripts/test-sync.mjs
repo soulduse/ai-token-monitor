@@ -4,8 +4,17 @@ import { createRequire } from "node:module";
 import { build } from "esbuild";
 import React, { act } from "react";
 import { create } from "react-test-renderer";
-import { sendSnapshot } from "../src/lib/snapshotSync.ts";
-import { LeaderboardCache } from "../src/lib/leaderboardCache.ts";
+// The release and CI runners use Node 20, which cannot import TS directly.
+const helpers = await build({
+  stdin: {
+    contents: 'export * from "./src/lib/snapshotSync"; export * from "./src/lib/leaderboardCache";',
+    resolveDir: process.cwd(),
+  },
+  bundle: true, write: false, format: "esm",
+});
+const { sendSnapshot, LeaderboardCache } = await import(
+  "data:text/javascript;base64," + Buffer.from(helpers.outputFiles[0].contents).toString("base64")
+);
 
 test("missing or changed session never posts, auth errors remain retryable", async () => {
   let calls = 0;
@@ -85,6 +94,10 @@ test("mounted list coalesces uploads and defers hidden reads, isolates accounts"
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
   assert.equal(calls, 4);
   await render("combined", "b");
+  await act(async () => {
+    upload("claude"); // previous account's upload must not invalidate this one
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
   assert.equal(calls, 5);
   assert.equal(result.loading, false);
   await act(async () => root.unmount());
@@ -95,7 +108,7 @@ test("watcher bursts after an auth rejection retry once with latest usage and st
   globalThis.window = new EventTarget();
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date(2026, 11, 20, 12) });
   const posts = [];
-  let uploaded = 0;
+  let uploaded = 0, releasePost, manual;
   window.addEventListener("leaderboard-snapshot-uploaded", () => ++uploaded);
   const user = { id: "fixture" };
   const client = {
@@ -103,6 +116,7 @@ test("watcher bursts after an auth rejection retry once with latest usage and st
     rpc: (_, args) => ({
       setHeader: async (name, value) => {
         posts.push([args.p_rows[0].total_tokens, name, value]);
+        if (posts.length === 3) await new Promise(resolve => { releasePost = resolve; });
         return posts.length === 1 ? { status: 400, error: { message: "Not authenticated" } }
           : { status: 204, error: null };
       },
@@ -119,7 +133,7 @@ test("watcher bursts after an auth rejection retry once with latest usage and st
   });
   const mod = {};
   new Function("module", "require", "mockClient", output.outputFiles[0].text)(mod, createRequire(import.meta.url), client);
-  function Uploader(props) { mod.exports.useSnapshotUploader(props); return null; }
+  function Uploader(props) { manual = mod.exports.useSnapshotUploader(props).manualBackfill; return null; }
   let root;
   const update = (n, owner = user) => act(async () => {
     const daily = [{ date: "2026-12-20", tokens: { x: n }, cost_usd: 1, messages: 1, sessions: 1 }];
@@ -137,8 +151,62 @@ test("watcher bursts after an auth rejection retry once with latest usage and st
   assert.equal(uploaded, 1);
   await update(5);
   await tick(500);
-  await update(5, null);
   await tick(900000);
-  assert.equal(posts.length, 2);
+  assert.equal(posts.length, 3);
+  const backfill = manual();
+  await update(6);
+  assert.equal(posts.length, 3);
+  await act(async () => { releasePost(); assert.equal(await backfill, true); });
+  assert.deepEqual(posts.map(p => p[0]), [1, 4, 5, 6]);
+  const staleRunner = manual;
+  await update(7);
+  await tick(500);
+  await update(7, null);
+  assert.equal(await staleRunner(), false);
+  await tick(900000);
+  assert.equal(posts.length, 4);
+  await act(async () => root.unmount());
+});
+
+test("session notifications keep account and profile together without token-refresh writes", async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.window = { location: { protocol: "http:", hostname: "localhost" } };
+  let notify, root;
+  const writes = [], frames = [];
+  const client = {
+    auth: { onAuthStateChange: callback => {
+      notify = callback;
+      return { data: { subscription: { unsubscribe() {} } } };
+    } },
+    from: () => ({ upsert: async row => { writes.push(row.id); return { error: null }; } }),
+  };
+  const output = await build({
+    entryPoints: ["src/contexts/AuthContext.tsx"], bundle: true, write: false, jsx: "automatic",
+    format: "cjs", external: ["react"], plugins: [{ name: "offline", setup(b) {
+      b.onResolve({ filter: /supabase$|^@tauri-apps/ }, args => ({ path: args.path, namespace: "fake" }));
+      b.onLoad({ filter: /.*/, namespace: "fake" }, () => ({
+        contents: 'export const supabase = mockClient, invoke = null, openUrl = null, onOpenUrl = null, listen = null;'
+      }));
+    }}],
+  });
+  const mod = {};
+  new Function("module", "require", "mockClient", output.outputFiles[0].text)(mod, createRequire(import.meta.url), client);
+  function Consumer() {
+    const {user, profile} = mod.exports.useAuth();
+    frames.push([user?.id, profile?.nickname]);
+    return null;
+  }
+  await act(async () => { root = create(React.createElement(mod.exports.AuthProvider, {}, React.createElement(Consumer))); });
+  const event = (name, id) => act(async () => {
+    notify(name, id ? { user: { id, user_metadata: { user_name: id } } } : null);
+  });
+  await event("INITIAL_SESSION", "first");
+  await event("SIGNED_IN", "first");
+  await event("TOKEN_REFRESHED", "first");
+  await event("SIGNED_IN", "second");
+  await event("SIGNED_OUT");
+  assert.deepEqual(writes, ["first", "second"]);
+  assert.ok(frames.every(([id, nickname]) => id === nickname));
+  assert.deepEqual(frames.at(-1), [undefined, undefined]);
   await act(async () => root.unmount());
 });
