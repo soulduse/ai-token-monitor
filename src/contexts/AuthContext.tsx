@@ -64,21 +64,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      const u = session?.user ?? null;
-      setUser(u);
-      setLoading(false);
-      if (u) upsertProfile(u);
-    });
-
+    // INITIAL_SESSION covers startup. Do not race a second getSession() or
+    // rewrite unchanged profiles on each token refresh.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      const u = session?.user ?? null;
-      setUser(u);
-      if (u) {
-        upsertProfile(u);
-      } else {
-        setProfile(null);
-      }
+      setUser(session?.user ?? null);
+      setLoading(false);
     });
 
     return () => subscription.unsubscribe();
@@ -176,23 +166,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user) setOauthFallback(null);
   }, [user]);
 
-  const upsertProfile = useCallback(async (u: User) => {
-    if (!supabase) return;
+  const profileName = user?.user_metadata?.user_name || user?.user_metadata?.preferred_username
+    || user?.email?.split("@")[0] || "Anonymous";
+  const avatar = user?.user_metadata?.avatar_url || null;
+  useEffect(() => {
+    if (!user || !supabase) {
+      setProfile(null);
+      return;
+    }
 
-    const nickname = u.user_metadata?.user_name
-      || u.user_metadata?.preferred_username
-      || u.email?.split("@")[0]
-      || "Anonymous";
-    const avatar_url = u.user_metadata?.avatar_url || null;
-
-    await supabase.from("profiles").upsert({
-      id: u.id,
-      nickname,
-      avatar_url,
-    }, { onConflict: "id" });
-
-    setProfile({ nickname, avatar_url });
-  }, []);
+    const next = { nickname: profileName, avatar_url: avatar };
+    setProfile(next);
+    void supabase.from("profiles").upsert({ id: user.id, ...next }, { onConflict: "id" })
+      .then(({ error }) => { if (error) console.warn("[leaderboard] profile sync failed"); });
+  }, [user?.id, profileName, avatar]);
 
   const signIn = useCallback(async () => {
     if (!supabase) return;
