@@ -8,6 +8,7 @@ import { useFxRates } from "../../hooks/useFxRates";
 import { useSystemRegion } from "../../hooks/useSystemRegion";
 import { useSubscriptions, type DetectedSubscriptions } from "../../hooks/useSubscriptions";
 import { PLAN_LABELS } from "../../lib/plans";
+import { FastPremium } from "../FastPremium";
 import {
   currencyToUsd,
   guessCurrency,
@@ -128,6 +129,7 @@ export function WhatIfOverlay({ onClose, stats, loading }: Props) {
           {currency !== "USD" && (
             <div style={{ fontSize: 10, color: "var(--text-secondary)" }}>{formatMoney(period.costUsd, "USD")}</div>
           )}
+          <FastPremium amount={period.fastPremiumUsd} format={money} />
 
           {multiple !== null && (
             <>

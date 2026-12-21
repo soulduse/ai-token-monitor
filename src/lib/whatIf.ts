@@ -13,6 +13,8 @@ export interface WhatIfPeriod {
   /** 이 기간이 구독 몇 달 치인지. 지난달 = 1, 이번 달 = 경과일 ÷ 그 달 일수, 나머지 = 일수 ÷ 30. */
   months: number;
   costUsd: number;
+  /** Codex Fast/Ultrafast 할증 합계. costUsd에 포함되지 않으며 따로 표시한다. */
+  fastPremiumUsd: number;
   /** 시작일부터 종료일까지 하루 단위 비용(빈 날 0). */
   dailyCostUsd: number[];
 }
@@ -62,13 +64,20 @@ function range(id: WhatIfPeriodId, clock: Date): { start: Date; end: Date } {
 
 export function buildPeriods(daily: DailyUsage[], now: Date = new Date()): WhatIfPeriod[] {
   const costByDate = new Map<string, number>();
-  for (const d of daily) costByDate.set(d.date, (costByDate.get(d.date) ?? 0) + d.cost_usd);
+  const fastByDate = new Map<string, number>();
+  for (const d of daily) {
+    costByDate.set(d.date, (costByDate.get(d.date) ?? 0) + d.cost_usd);
+    fastByDate.set(d.date, (fastByDate.get(d.date) ?? 0) + (d.fast_premium_usd ?? 0));
+  }
 
   return WHAT_IF_PERIODS.map((id) => {
     const { start, end } = range(id, now);
     const dailyCostUsd: number[] = [];
+    let fastPremiumUsd = 0;
     for (let d = new Date(start); d <= end; d = addDays(d, 1)) {
-      dailyCostUsd.push(costByDate.get(toLocalDateStr(d)) ?? 0);
+      const date = toLocalDateStr(d);
+      dailyCostUsd.push(costByDate.get(date) ?? 0);
+      fastPremiumUsd += fastByDate.get(date) ?? 0;
     }
     return {
       id,
@@ -77,6 +86,7 @@ export function buildPeriods(daily: DailyUsage[], now: Date = new Date()): WhatI
       days: dailyCostUsd.length,
       months: monthsCovered(id, dailyCostUsd.length, now),
       costUsd: dailyCostUsd.reduce((a, b) => a + b, 0),
+      fastPremiumUsd,
       dailyCostUsd,
     };
   });

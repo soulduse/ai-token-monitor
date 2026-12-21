@@ -572,6 +572,7 @@ fn build_all_stats(turns: &[KiroTurn], b: &KiroBreakdown) -> AllStats {
             cache_read_tokens: 0,
             cache_write_tokens: 0,
             hydrated: false,
+            fast_premium_usd: 0.0,
         })
         .collect();
 

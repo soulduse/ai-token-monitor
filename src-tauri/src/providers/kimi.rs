@@ -280,6 +280,7 @@ impl KimiProvider {
                 .entry(entry.date.clone())
                 .or_insert_with(|| DailyUsage {
                     hydrated: false,
+                    fast_premium_usd: 0.0,
                     date: entry.date.clone(),
                     tokens: HashMap::new(),
                     cost_usd: 0.0,

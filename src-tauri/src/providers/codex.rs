@@ -40,6 +40,9 @@ struct FileParseState {
     lines_consumed: u32,
     session_id: String,
     current_model: String,
+    /// Processing tier from the latest `thread_settings_applied` event. Fast mode
+    /// can be toggled mid-session, so it is tracked per event like the model.
+    service_tier: ServiceTier,
     prev_snapshot: Option<(u64, u64, u64, u64)>,
     /// Up to TAIL_FINGERPRINT_LEN bytes immediately before `parsed_offset`.
     tail_fingerprint: Vec<u8>,
@@ -58,6 +61,7 @@ impl FileParseState {
                 .unwrap_or("codex-session")
                 .to_string(),
             current_model: String::new(),
+            service_tier: ServiceTier::Standard,
             prev_snapshot: None,
             tail_fingerprint: Vec::new(),
         }
@@ -104,7 +108,7 @@ pub fn get_cached_stats() -> Option<AllStats> {
     lock_unpoisoned(&STATS_CACHE).as_ref().map(|c| c.stats.clone())
 }
 
-use super::pricing;
+use super::pricing::{self, ServiceTier};
 use super::resilience::{lock_unpoisoned, ParsingGuard};
 
 fn calculate_cost(pricing: &pricing::CodexPricing, input: u64, output: u64, cached: u64) -> f64 {
@@ -135,19 +139,26 @@ struct CodexEntry {
     /// The `total_token_usage` fallback is a running session total, so its
     /// input size says nothing about a single prompt's context length.
     per_request: bool,
+    /// Tier the turn was requested on (Fast = OpenAI priority processing).
+    /// This is what the client asked for — the backend can still downgrade it.
+    service_tier: ServiceTier,
 }
 
 impl CodexEntry {
-    /// Cost of this entry. Long-context rates apply only to a single request
-    /// whose input (cached included) crosses the model's threshold.
-    fn cost(&self) -> f64 {
-        let pricing = pricing::get_codex_pricing(&self.model);
+    /// `(standard, premium)` for this entry billed on `tier`: its cost at
+    /// Standard rates, and what Fast/Ultrafast adds on top (0 on Standard).
+    /// Long-context rates apply only to a single request whose input (cached
+    /// included) crosses the model's threshold.
+    fn cost_split(&self, tier: ServiceTier) -> (f64, f64) {
+        let (pricing, multiplier) = pricing::get_codex_pricing_with_tier(&self.model, tier);
         let pricing = if self.per_request {
             pricing.tier_for(self.input_tokens)
         } else {
             pricing
         };
-        calculate_cost(&pricing, self.input_tokens, self.output_tokens, self.cached_tokens)
+        let standard =
+            calculate_cost(&pricing, self.input_tokens, self.output_tokens, self.cached_tokens);
+        (standard, standard * (multiplier - 1.0))
     }
 }
 
@@ -163,6 +174,10 @@ struct CumulativeUsage {
     reasoning: u64,
     total: u64,
 }
+
+/// Identity of one turn across rollout files: (session, model, per-turn delta
+/// input/output/cached/total, cumulative snapshot). See `build_stats`.
+type ReplayKey<'a> = (&'a str, &'a str, u64, u64, u64, u64, CumulativeUsage);
 
 struct CodexOAuthCredentials {
     access_token: String,
@@ -413,6 +428,16 @@ impl CodexProvider {
                         Some("event_msg") => {
                             let payload_type = value.pointer("/payload/type").and_then(|v| v.as_str());
                             match payload_type {
+                                // Emitted at thread start and whenever settings change
+                                // (e.g. `/fast`). It carries the full settings snapshot,
+                                // so a missing `service_tier` means Standard.
+                                Some("thread_settings_applied") => {
+                                    state.service_tier = ServiceTier::from_codex(
+                                        value
+                                            .pointer("/payload/thread_settings/service_tier")
+                                            .and_then(|v| v.as_str()),
+                                    );
+                                }
                                 Some("token_count") => {
                                     let Some(info) = value.pointer("/payload/info") else {
                                         continue;
@@ -469,6 +494,7 @@ impl CodexProvider {
                                             total_tokens: total,
                                             cumulative,
                                             per_request,
+                                            service_tier: state.service_tier,
                                         },
                                     );
                                 }
@@ -593,12 +619,18 @@ impl CodexProvider {
         // distinct turns — e.g. a compaction turn whose cumulative is flat but whose delta
         // differs — keep separate keys and are never merged. For sessions that are never
         // replayed every key is unique, so this is a no-op.
-        let mut unique: HashMap<(&str, &str, u64, u64, u64, u64, CumulativeUsage), &CodexEntry> =
-            HashMap::new();
-        let mut passthrough: Vec<&CodexEntry> = Vec::new();
+        //
+        // Each copy reads the tier from its own file's `thread_settings_applied`,
+        // so copies can disagree (e.g. a Fast child thread replaying a Standard
+        // parent turn). Which copy is right can't be told from the log; keeping
+        // the highest tier is deterministic — "earliest date" ties on same-day
+        // replays — and errs toward the upper bound. Expected to be rare, since
+        // Codex writes the settings event before a thread's first token_count.
+        let mut unique: HashMap<ReplayKey, (&CodexEntry, ServiceTier)> = HashMap::new();
+        let mut passthrough: Vec<(&CodexEntry, ServiceTier)> = Vec::new();
         for entry in entries.values() {
             match entry.cumulative {
-                None => passthrough.push(entry),
+                None => passthrough.push((entry, entry.service_tier)),
                 Some(cum) => {
                     let key = (
                         entry.session_id.as_str(),
@@ -611,31 +643,35 @@ impl CodexProvider {
                     );
                     unique
                         .entry(key)
-                        .and_modify(|kept| {
+                        .and_modify(|(kept, tier)| {
                             // Attribute a replayed turn to the day it was originally
                             // consumed (earliest date) so the daily breakdown stays stable.
                             if entry.date < kept.date {
                                 *kept = entry;
                             }
+                            *tier = (*tier).max(entry.service_tier);
                         })
-                        .or_insert(entry);
+                        .or_insert((entry, entry.service_tier));
                 }
             }
         }
 
-        for entry in unique.values().copied().chain(passthrough.into_iter()) {
+        for (entry, tier) in unique.values().copied().chain(passthrough.into_iter()) {
             total_messages += 1;
 
             if first_date.as_ref().map_or(true, |d| entry.date < *d) {
                 first_date = Some(entry.date.clone());
             }
 
-            let cost = entry.cost();
+            // Headline cost stays on Standard rates; the Fast/Ultrafast surcharge
+            // is reported separately (see DailyUsage::fast_premium_usd).
+            let (cost, premium) = entry.cost_split(tier);
 
             let daily = daily_map
                 .entry(entry.date.clone())
                 .or_insert_with(|| DailyUsage {
                     hydrated: false,
+                    fast_premium_usd: 0.0,
                     date: entry.date.clone(),
                     tokens: HashMap::new(),
                     cost_usd: 0.0,
@@ -649,6 +685,7 @@ impl CodexProvider {
                 });
             *daily.tokens.entry(entry.model.clone()).or_insert(0) += entry.total_tokens;
             daily.cost_usd += cost;
+            daily.fast_premium_usd += premium;
             daily.messages += 1;
             // OpenAI's input_tokens includes cached as a subset.
             // Normalize to uncached-only so the frontend cache-hit formula
@@ -1664,6 +1701,7 @@ mod tests {
             total_tokens: input + 1_000,
             cumulative: None,
             per_request,
+            service_tier: ServiceTier::Standard,
         }
     }
 
@@ -1672,10 +1710,10 @@ mod tests {
     // request was billed at the short rate regardless of size.
     #[test]
     fn long_request_uses_long_context_rate() {
-        let at_threshold = long_context_entry(272_000, true).cost();
+        let at_threshold = long_context_entry(272_000, true).cost_split(ServiceTier::Standard).0;
         assert!((at_threshold - (0.272 * 2.50 + 0.001 * 15.0)).abs() < 1e-9, "272K is still short context, got {at_threshold}");
 
-        let long = long_context_entry(300_000, true).cost();
+        let long = long_context_entry(300_000, true).cost_split(ServiceTier::Standard).0;
         assert!((long - (0.300 * 5.00 + 0.001 * 22.50)).abs() < 1e-9, "300K must use $5/$22.50, got {long}");
     }
 
@@ -1683,7 +1721,7 @@ mod tests {
     // prompt, so it must never trigger the long-context rate.
     #[test]
     fn cumulative_fallback_never_uses_long_context_rate() {
-        let cost = long_context_entry(300_000, false).cost();
+        let cost = long_context_entry(300_000, false).cost_split(ServiceTier::Standard).0;
         assert!((cost - (0.300 * 2.50 + 0.001 * 15.0)).abs() < 1e-9, "cumulative usage must stay on the short rate, got {cost}");
     }
 
@@ -1712,6 +1750,7 @@ mod tests {
                 total_tokens: 150,
                 cumulative: None,
                 per_request: true,
+                service_tier: ServiceTier::Standard,
             },
         );
         entries.insert(
@@ -1726,6 +1765,7 @@ mod tests {
                 total_tokens: 225,
                 cumulative: None,
                 per_request: true,
+                service_tier: ServiceTier::Standard,
             },
         );
 
@@ -1935,6 +1975,7 @@ mod tests {
             total_tokens: total,
             cumulative: Some(cum),
             per_request: true,
+            service_tier: ServiceTier::Standard,
         }
     }
 
@@ -1998,4 +2039,175 @@ mod tests {
         assert_eq!(stats.total_messages, 3, "no cumulative → no dedup");
     }
 
+    // --- Fast mode (service_tier) ---
+
+    fn settings_line(tier: Option<&str>) -> String {
+        let tier = tier.map_or(String::new(), |t| format!(r#","service_tier":"{t}""#));
+        format!(
+            r#"{{"type":"event_msg","payload":{{"type":"thread_settings_applied","thread_settings":{{"model":"gpt-6.1-sol"{tier}}}}}}}"#
+        )
+    }
+
+    fn token_line(input: u64) -> String {
+        format!(
+            r#"{{"timestamp":"2026-12-20T01:00:00.000Z","type":"event_msg","payload":{{"type":"token_count","info":{{"last_token_usage":{{"input_tokens":{input},"cached_input_tokens":0,"output_tokens":0,"total_tokens":{input}}}}}}}}}"#
+        )
+    }
+
+    fn tiers_by_input(entries: &HashMap<String, CodexEntry>) -> Vec<(u64, ServiceTier)> {
+        let mut v: Vec<_> = entries.values().map(|e| (e.input_tokens, e.service_tier)).collect();
+        v.sort();
+        v
+    }
+
+    /// Fast mode toggles mid-session (`/fast`). Each token_count is billed on the
+    /// tier of the latest `thread_settings_applied`, and a settings snapshot
+    /// without `service_tier` (older Codex) or with "default" is Standard.
+    #[test]
+    fn service_tier_follows_thread_settings_events() {
+        let dir = std::env::temp_dir().join(format!("codex_test_tier_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rollout-tier.jsonl");
+
+        let ctx = r#"{"type":"turn_context","payload":{"model":"gpt-6.1-sol"}}"#;
+        let lines = [
+            ctx.to_string(),
+            token_line(100),
+            settings_line(Some("priority")),
+            token_line(200),
+            settings_line(Some("default")),
+            token_line(300),
+            settings_line(Some("priority")),
+            token_line(400),
+            settings_line(None),
+            token_line(500),
+        ];
+        fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let meta = file_meta_of(&path);
+        let (entries, _) = CodexProvider::parse_file_from(&path, None, meta.0, meta.1);
+        let _ = fs::remove_dir_all(&dir);
+
+        use ServiceTier::{Fast, Standard};
+        assert_eq!(
+            tiers_by_input(&entries),
+            vec![(100, Standard), (200, Fast), (300, Standard), (400, Fast), (500, Standard)]
+        );
+    }
+
+    /// The tier is parser state, so an append-resume must carry it over — the
+    /// settings event sits before the resume offset and is never re-read.
+    #[test]
+    fn service_tier_survives_append_resume() {
+        let dir = std::env::temp_dir().join(format!("codex_test_tier_resume_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rollout-tier.jsonl");
+
+        let ctx = r#"{"type":"turn_context","payload":{"model":"gpt-6.1-sol"}}"#;
+        let head = format!("{}\n{}\n{}\n", ctx, settings_line(Some("priority")), token_line(100));
+        fs::write(&path, &head).unwrap();
+        let m1 = file_meta_of(&path);
+        let (_, st) = CodexProvider::parse_file_from(&path, None, m1.0, m1.1);
+
+        fs::write(&path, format!("{}{}\n", head, token_line(200))).unwrap();
+        let m2 = file_meta_of(&path);
+        let (tail, _) = CodexProvider::parse_file_from(&path, Some(&st), m2.0, m2.1);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(tiers_by_input(&tail), vec![(200, ServiceTier::Fast)]);
+    }
+
+    /// A rewrite (not an append) re-parses from the start with fresh state, so a
+    /// Fast setting from the old content must not leak onto the new content.
+    #[test]
+    fn service_tier_resets_on_full_reparse() {
+        let dir = std::env::temp_dir().join(format!("codex_test_tier_reparse_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rollout-tier.jsonl");
+
+        let ctx = r#"{"type":"turn_context","payload":{"model":"gpt-6.1-sol"}}"#;
+        fs::write(&path, format!("{}\n{}\n{}\n", ctx, settings_line(Some("priority")), token_line(100))).unwrap();
+        let m1 = file_meta_of(&path);
+        let (entries, st) = CodexProvider::parse_file_from(&path, None, m1.0, m1.1);
+        assert_eq!(tiers_by_input(&entries), vec![(100, ServiceTier::Fast)]);
+
+        // Rewritten without the settings event: the old Fast state must not survive.
+        fs::write(&path, format!("{}\n{}\n{}\n", ctx, token_line(200), token_line(300))).unwrap();
+        let mut cached_states = HashMap::new();
+        cached_states.insert(path.clone(), st);
+        let mut current_meta = HashMap::new();
+        current_meta.insert(path.clone(), file_meta_of(&path));
+        let (merged, _) = CodexProvider::parse_incremental(&current_meta, entries, &cached_states);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(
+            tiers_by_input(&merged),
+            vec![(200, ServiceTier::Standard), (300, ServiceTier::Standard)]
+        );
+    }
+
+    /// gpt-6.1-sol Fast is 2x Standard for both the short and the >272K tier
+    /// (OpenAI table: $4/$0.20/$20 short, $8/$0.40/$30 long).
+    #[test]
+    fn fast_entry_is_billed_at_fast_rates() {
+        let mut e = long_context_entry(100_000, true);
+        e.model = "gpt-6.1-sol".to_string();
+        let standard = e.cost_split(ServiceTier::Standard).0;
+        let (base, premium) = e.cost_split(ServiceTier::Fast);
+        let fast = base + premium;
+        assert!((standard - (0.1 * 2.00 + 0.001 * 10.00)).abs() < 1e-9, "got {standard}");
+        assert!((fast - (0.1 * 4.00 + 0.001 * 20.00)).abs() < 1e-9, "got {fast}");
+
+        e.input_tokens = 300_000;
+        let (long_base, long_premium) = e.cost_split(ServiceTier::Fast);
+        let long_fast = long_base + long_premium;
+        assert!((long_fast - (0.3 * 8.00 + 0.001 * 30.00)).abs() < 1e-9, "got {long_fast}");
+    }
+
+    /// A replay copy that landed before its own file's settings event reads as
+    /// Standard; the collapsed turn must still be billed on the original's Fast tier.
+    #[test]
+    fn replay_dedup_keeps_the_highest_tier() {
+        let cum = CumulativeUsage { input: 1000, cached: 0, output: 0, reasoning: 0, total: 1000 };
+        let mut original = replay_entry("2026-06-22", 1_000_000, 0, 0, 1_000_000, cum);
+        original.service_tier = ServiceTier::Fast;
+        // The replay is dated earlier here so it is the one kept for the date —
+        // the tier must still come from the Fast copy.
+        let replay = replay_entry("2026-06-20", 1_000_000, 0, 0, 1_000_000, cum);
+
+        let mut entries = HashMap::new();
+        entries.insert("fileA\n1".to_string(), original.clone());
+        entries.insert("fileB\n1".to_string(), replay);
+        let stats = CodexProvider::build_stats(&entries);
+
+        assert_eq!(stats.total_messages, 1);
+        let (standard, premium) = original.cost_split(ServiceTier::Fast);
+        assert!((stats.daily[0].cost_usd - standard).abs() < 1e-9, "got {}", stats.daily[0].cost_usd);
+        assert!((stats.daily[0].fast_premium_usd - premium).abs() < 1e-9, "got {}", stats.daily[0].fast_premium_usd);
+    }
+
+    /// The headline cost stays on Standard rates; a Fast turn's extra cost goes
+    /// to `fast_premium_usd` only, and Standard turns add no premium.
+    #[test]
+    fn fast_surcharge_is_reported_separately() {
+        let mut fast = long_context_entry(1_000_000, true);
+        fast.model = "gpt-6.1-sol".to_string();
+        fast.service_tier = ServiceTier::Fast;
+        let mut standard = fast.clone();
+        standard.service_tier = ServiceTier::Standard;
+
+        let mut entries = HashMap::new();
+        entries.insert("f\n1".to_string(), fast);
+        entries.insert("f\n2".to_string(), standard);
+        let stats = CodexProvider::build_stats(&entries);
+
+        // Each turn: 1M input (>272K → long tier $4) + 1K output ($15/M).
+        let one_standard = 1.0 * 4.00 + 0.001 * 15.00;
+        assert!((stats.daily[0].cost_usd - 2.0 * one_standard).abs() < 1e-9, "got {}", stats.daily[0].cost_usd);
+        // Fast long tier is 2x → surcharge equals one Standard turn.
+        assert!((stats.daily[0].fast_premium_usd - one_standard).abs() < 1e-9, "got {}", stats.daily[0].fast_premium_usd);
+        assert!((stats.model_usage["gpt-6.1-sol"].cost_usd - 2.0 * one_standard).abs() < 1e-9);
+    }
 }

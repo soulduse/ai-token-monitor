@@ -3,6 +3,7 @@ import type { DailyUsage } from "../lib/types";
 import { formatTokens, formatCost, getTotalTokens, getDayCacheTokens, toLocalDateStr } from "../lib/format";
 import { useSettings } from "../contexts/SettingsContext";
 import { PeriodSelector } from "./PeriodSelector";
+import { FastPremium } from "./FastPremium";
 import { useI18n } from "../i18n/I18nContext";
 
 interface Props {
@@ -48,6 +49,7 @@ function aggregate(daily: DailyUsage[], start: string, end: string) {
   let tokens = 0;
   let cacheTokens = 0;
   let cost = 0;
+  let fastPremium = 0;
   let sessions = 0;
   let messages = 0;
 
@@ -56,12 +58,13 @@ function aggregate(daily: DailyUsage[], start: string, end: string) {
       tokens += getTotalTokens(d.tokens);
       cacheTokens += getDayCacheTokens(d);
       cost += d.cost_usd;
+      fastPremium += d.fast_premium_usd ?? 0;
       sessions += d.sessions;
       messages += d.messages;
     }
   }
 
-  return { tokens, cacheTokens, cost, sessions, messages };
+  return { tokens, cacheTokens, cost, fastPremium, sessions, messages };
 }
 
 export function PeriodTotals({ daily }: Props) {
@@ -95,6 +98,7 @@ export function PeriodTotals({ daily }: Props) {
         tokens={weekData.tokens}
         cacheTokens={weekData.cacheTokens}
         cost={weekData.cost}
+        fastPremium={weekData.fastPremium}
         sessions={weekData.sessions}
         color="var(--accent-purple)"
         numberFormat={prefs.number_format}
@@ -107,6 +111,7 @@ export function PeriodTotals({ daily }: Props) {
         tokens={monthData.tokens}
         cacheTokens={monthData.cacheTokens}
         cost={monthData.cost}
+        fastPremium={monthData.fastPremium}
         sessions={monthData.sessions}
         color="var(--accent-pink)"
         numberFormat={prefs.number_format}
@@ -123,6 +128,7 @@ function PeriodCard({
   tokens,
   cacheTokens,
   cost,
+  fastPremium,
   sessions,
   color,
   numberFormat,
@@ -134,6 +140,7 @@ function PeriodCard({
   tokens: number;
   cacheTokens: number;
   cost: number;
+  fastPremium: number;
   sessions: number;
   color: string;
   numberFormat: "compact" | "full";
@@ -179,6 +186,7 @@ function PeriodCard({
         fontWeight: 600,
       }}>
         <span>{formatCost(cost)}</span>
+        <FastPremium amount={fastPremium} />
         <span>&middot;</span>
         <span>{sessions} {t("period.sessions")}</span>
       </div>

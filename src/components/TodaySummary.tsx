@@ -5,6 +5,7 @@ import type { DateNav } from "../hooks/useDateNav";
 import { formatTokens, formatCost, formatNavDate, getTotalTokens, getDayCacheTokens } from "../lib/format";
 import { useSettings } from "../contexts/SettingsContext";
 import { InfoTooltip } from "./InfoTooltip";
+import { FastPremium } from "./FastPremium";
 import { DateNavArrows } from "./DateNavigator";
 import { DateNavCalendar } from "./DateNavCalendar";
 import { useI18n } from "../i18n/I18nContext";
@@ -44,6 +45,7 @@ export function TodaySummary({ today, weekAvg, nav, dailyTokens }: Props) {
   const totalTokens = today ? getTotalTokens(today.tokens) : 0;
   const cacheTokens = today ? getDayCacheTokens(today) : 0;
   const cost = today?.cost_usd ?? 0;
+  const fastPremium = today?.fast_premium_usd ?? 0;
   const messages = today?.messages ?? 0;
   const sessions = today?.sessions ?? 0;
 
@@ -166,6 +168,7 @@ export function TodaySummary({ today, weekAvg, nav, dailyTokens }: Props) {
           label={t("today.cost")}
           value={formatCost(cost)}
           color="var(--accent-orange)"
+          extra={<FastPremium amount={fastPremium} />}
           tooltip={pricing && (
             <InfoTooltip wide>
               <div style={{ fontWeight: 700, marginBottom: 6 }}>{t("today.costTooltipTitle")}</div>
@@ -216,7 +219,7 @@ export function TodaySummary({ today, weekAvg, nav, dailyTokens }: Props) {
   );
 }
 
-function StatChip({ label, value, color, tooltip }: { label: string; value: string; color: string; tooltip?: React.ReactNode }) {
+function StatChip({ label, value, color, tooltip, extra }: { label: string; value: string; color: string; tooltip?: React.ReactNode; extra?: React.ReactNode }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
       <div style={{ display: "flex", alignItems: "center" }}>
@@ -228,6 +231,7 @@ function StatChip({ label, value, color, tooltip }: { label: string; value: stri
       <span style={{ fontSize: 15, fontWeight: 700, color }}>
         {value}
       </span>
+      {extra}
     </div>
   );
 }

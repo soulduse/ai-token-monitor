@@ -12,6 +12,9 @@ export interface DailyUsage {
   /** True when the day was restored from the server instead of parsed from
    *  local logs. Upload/backfill paths must skip hydrated days. */
   hydrated?: boolean;
+  /** Codex Fast/Ultrafast surcharge over Standard rates. Not part of
+   *  `cost_usd` — shown separately as "+$X Fast". Absent on older data. */
+  fast_premium_usd?: number;
 }
 
 export interface ModelUsage {

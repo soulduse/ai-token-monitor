@@ -22,6 +22,7 @@ import type {
   TeamAIWindow,
 } from "../lib/types";
 import { formatCost, formatTokens, getTotalTokens } from "../lib/format";
+import { FastPremium } from "./FastPremium";
 
 const REFRESH_COOLDOWN_SECONDS = 30;
 
@@ -99,12 +100,13 @@ const SEGMENT_COUNT = 10;
 interface CodexUsageSummary {
   tokens: number;
   cost: number;
+  fastPremium: number;
   messages: number;
   sessions: number;
 }
 
 function emptySummary(): CodexUsageSummary {
-  return { tokens: 0, cost: 0, messages: 0, sessions: 0 };
+  return { tokens: 0, cost: 0, fastPremium: 0, messages: 0, sessions: 0 };
 }
 
 function summarizeCodexStats(
@@ -122,6 +124,7 @@ function summarizeCodexStats(
 
     summary.tokens += getTotalTokens(day.tokens);
     summary.cost += day.cost_usd;
+    summary.fastPremium += day.fast_premium_usd ?? 0;
     summary.messages += day.messages;
     summary.sessions += day.sessions;
     return summary;
@@ -384,6 +387,7 @@ function CodexUsageRow({
           <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
             {formatCost(summary.cost)}
           </span>
+          <FastPremium amount={summary.fastPremium} />
           <span style={{ fontSize: 11, fontWeight: 700, color: "var(--accent-purple)" }}>
             {formatTokens(summary.tokens, prefs.number_format)}
           </span>

@@ -34,6 +34,7 @@
   "today.costTooltipTitle": "Costo API stimato ($/MTok)",
   "today.costTooltipNote": "Gli utenti con abbonamento pagano una tariffa fissa, non per token.",
   "today.costTooltipGrokHighContext": "Grok: i prompt da 200K token in su sono fatturati al doppio della tariffa indicata.",
+  "cost.fastPremiumHint": "Sovrapprezzo Fast/Ultrafast di Codex: costo aggiuntivo stimato di quelle richieste alle tariffe Fast o Ultrafast dell'API OpenAI invece che Standard. Con una chiave API viene addebitato in più; con l'accesso ChatGPT di solito si esaurisce invece più in fretta la quota del piano (con moltiplicatori specifici del piano), ma con crediti o piani a consumo può essere addebitato. Non incluso nel costo.",
   "today.costTooltipModel": "Modello",
   "today.costTooltipIn": "In",
   "today.costTooltipOut": "Out",
