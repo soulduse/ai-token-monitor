@@ -317,3 +317,24 @@ export interface OAuthUsage {
 // "unavailable": credentials exist but no usage cached yet (first poll pending
 //   or a failed fetch) — worth offering a refresh.
 export type OAuthUsageStatus = "available" | "no_credentials" | "unavailable";
+
+/** One provider's work in one UTC hour (see `worktime.rs`). */
+export interface WorkProviderHour {
+  active_ms: number;
+  tasks: number;
+  wall_ms: number;
+}
+
+export interface WorkHourRow {
+  /** Start of the UTC hour, epoch ms. */
+  start_ms: number;
+  providers: Record<string, WorkProviderHour>;
+  /** Minutes in which any provider ran, as ms. */
+  wall_ms: number;
+}
+
+export interface WorkHoursData {
+  scanning: boolean;
+  idle_gap_minutes: number;
+  hours: WorkHourRow[];
+}

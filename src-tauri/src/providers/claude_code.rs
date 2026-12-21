@@ -378,6 +378,11 @@ impl ClaudeCodeProvider {
         Self { primary_dir: primary, all_dirs }
     }
 
+    /// The `projects` directory of every config dir, where session logs live.
+    pub(crate) fn project_roots(&self) -> Vec<PathBuf> {
+        self.all_dirs.iter().map(|d| d.join("projects")).collect()
+    }
+
     /// Collect current file metadata (mtime, size) for all JSONL files across all config dirs.
     fn collect_file_meta(&self) -> HashMap<PathBuf, (SystemTime, u64)> {
         let mut meta = HashMap::new();

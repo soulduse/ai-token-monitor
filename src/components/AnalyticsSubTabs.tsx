@@ -1,6 +1,6 @@
 import { useI18n } from "../i18n/I18nContext";
 
-export type AnalyticsSubTab = "usage" | "projects" | "tools" | "kiro";
+export type AnalyticsSubTab = "usage" | "projects" | "tools" | "workhours" | "kiro";
 
 interface Props {
   active: AnalyticsSubTab;
@@ -10,7 +10,7 @@ interface Props {
   showKiro?: boolean;
 }
 
-const BASE_TABS: AnalyticsSubTab[] = ["usage", "projects", "tools"];
+const BASE_TABS: AnalyticsSubTab[] = ["usage", "projects", "tools", "workhours"];
 
 export function AnalyticsSubTabs({ active, onChange, showKiro = false }: Props) {
   const t = useI18n();

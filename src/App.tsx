@@ -35,6 +35,7 @@ import { StarPromptToast } from "./components/StarPromptToast";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { OnboardingProvider } from "./contexts/OnboardingContext";
 import { AnalyticsSubTabs } from "./components/AnalyticsSubTabs";
+import { WorkHours } from "./components/WorkHours";
 import type { AnalyticsSubTab } from "./components/AnalyticsSubTabs";
 import { ProjectBreakdown } from "./components/ProjectBreakdown";
 import { ToolUsage } from "./components/ToolUsage";
@@ -162,6 +163,10 @@ function AppContent() {
           : []),
         { id: "cache-efficiency", label: t("cache.title") },
       ];
+    }
+
+    if (analyticsSubTab === "workhours") {
+      return [{ id: "work-hours", label: t("workHours.title") }];
     }
 
     if (analyticsSubTab === "projects") {
@@ -348,6 +353,12 @@ function AppContent() {
                   )}
                 </>
               : <AnalyticsEmptyState message={t("analytics.empty.tools")} />
+          )}
+
+          {analyticsSubTab === "workhours" && (
+            <CaptureSection id="work-hours">
+              <WorkHours visible={activeTab === "analytics"} />
+            </CaptureSection>
           )}
 
           {analyticsSubTab === "kiro" && prefs.include_kiro && (
