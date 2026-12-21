@@ -18,6 +18,11 @@ pub struct DailyUsage {
     /// server-derived totals are never echoed back as a new device's data.
     #[serde(default)]
     pub hydrated: bool,
+    /// Extra cost of Codex Fast/Ultrafast turns over their Standard price, kept
+    /// out of `cost_usd` so the headline cost (and leaderboard/history built on
+    /// it) stays on Standard rates; the UI shows it as a separate "+$X Fast".
+    #[serde(default)]
+    pub fast_premium_usd: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
