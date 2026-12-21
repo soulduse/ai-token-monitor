@@ -59,6 +59,18 @@ struct PricingEntry {
     /// and the caller (provider) does the picking.
     #[serde(default)]
     high_context: Option<HighContextTier>,
+    /// OpenAI "Fast" (formerly Priority) processing rate as a multiple of the
+    /// Standard rate (gpt-6.x / 5.6 = 2x, gpt-5.5 = 2.5x). The long-context tier
+    /// is scaled by the same factor: that matches OpenAI's table where it lists
+    /// long-context Fast rates (gpt-6.x / 5.6), and is an estimate for models
+    /// where it doesn't (gpt-5.5 / 5.4).
+    /// 0 = no Fast price published, so a Fast request is billed at Standard.
+    #[serde(default)]
+    fast_multiplier: f64,
+    /// OpenAI "Ultrafast" rate as a multiple of Standard. 0 falls back to
+    /// `fast_multiplier` — still an underestimate, but closer than Standard.
+    #[serde(default)]
+    ultrafast_multiplier: f64,
 }
 
 /// Rates that apply when a prompt reaches `threshold_tokens`.
@@ -79,8 +91,9 @@ struct HighContextTier {
     cache_write_1h: f64,
 }
 
-/// A price override that takes effect on `from` (inclusive, UTC). Any price
-/// field left unset (0.0) falls back to the entry's base value.
+/// A price override that takes effect on `from` (inclusive, UTC). Any field
+/// left unset (0.0) keeps the value in effect before it — the base value or an
+/// earlier schedule's — so a multiplier-only schedule never undoes a price change.
 #[derive(Deserialize)]
 struct ScheduledPrice {
     from: String,
@@ -101,6 +114,22 @@ struct ScheduledPrice {
     /// on the `from` date while the high tier silently keeps the old rate.
     #[serde(default)]
     high_context: Option<HighContextTier>,
+    #[serde(default)]
+    fast_multiplier: f64,
+    /// e.g. a promotional Ultrafast multiplier ending on a known date.
+    #[serde(default)]
+    ultrafast_multiplier: f64,
+}
+
+#[cfg(test)]
+impl ScheduledPrice {
+    /// False for a schedule that only moves service-tier multipliers.
+    fn changes_prices(&self) -> bool {
+        [self.input, self.output, self.cache_read, self.cache_write, self.cache_write_1h, self.cached_input]
+            .iter()
+            .any(|v| *v > 0.0)
+            || self.high_context.is_some()
+    }
 }
 
 /// Prices for one model, already resolved for the current date. This is what
@@ -115,12 +144,53 @@ struct ResolvedPrice {
     /// The entry's high-context rates, replaced wholesale by a schedule that
     /// carries its own.
     high_context: Option<HighContextTier>,
+    fast_multiplier: f64,
+    ultrafast_multiplier: f64,
+}
+
+impl ResolvedPrice {
+    /// Factor applied to every Standard rate for a request on `tier`. Tiers
+    /// without a published price fall back one step (Ultrafast → Fast →
+    /// Standard) rather than to an invented number.
+    fn tier_multiplier(&self, tier: ServiceTier) -> f64 {
+        let fast = if self.fast_multiplier > 0.0 { self.fast_multiplier } else { 1.0 };
+        match tier {
+            ServiceTier::Standard => 1.0,
+            ServiceTier::Fast => fast,
+            ServiceTier::Ultrafast if self.ultrafast_multiplier > 0.0 => self.ultrafast_multiplier,
+            ServiceTier::Ultrafast => fast,
+        }
+    }
+}
+
+/// OpenAI processing tier a Codex request was sent on — Codex records it as
+/// `service_tier` in `thread_settings_applied` events. Ordered by price so the
+/// higher of two observations can be kept.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum ServiceTier {
+    Standard,
+    Fast,
+    Ultrafast,
+}
+
+impl ServiceTier {
+    /// Map Codex's `service_tier` value. `"priority"` is the API name of the
+    /// tier OpenAI now markets as Fast; anything unrecognised (`"default"`,
+    /// `"unset"`, missing) is Standard.
+    pub fn from_codex(value: Option<&str>) -> Self {
+        match value {
+            Some("priority") | Some("fast") => ServiceTier::Fast,
+            Some("ultrafast") => ServiceTier::Ultrafast,
+            _ => ServiceTier::Standard,
+        }
+    }
 }
 
 impl PricingEntry {
     /// Resolve this entry's prices for `today` (a UTC `YYYY-MM-DD` string),
-    /// applying the latest matching scheduled override. Schedules are compared
-    /// as ISO date strings, which sort chronologically.
+    /// applying every schedule effective on/before it in date order, so each
+    /// one only overrides the fields it sets. Schedules are compared as ISO
+    /// date strings, which sort chronologically.
     fn resolve_for(&self, today: &str) -> ResolvedPrice {
         let mut price = ResolvedPrice {
             input: self.input,
@@ -130,14 +200,13 @@ impl PricingEntry {
             cache_write_1h: self.cache_write_1h,
             cached_input: self.cached_input,
             high_context: self.high_context,
+            fast_multiplier: self.fast_multiplier,
+            ultrafast_multiplier: self.ultrafast_multiplier,
         };
-        // Pick the latest schedule effective on/before today.
-        if let Some(sched) = self
-            .scheduled
-            .iter()
-            .filter(|s| s.from.as_str() <= today)
-            .max_by(|a, b| a.from.cmp(&b.from))
-        {
+        let mut effective: Vec<&ScheduledPrice> =
+            self.scheduled.iter().filter(|s| s.from.as_str() <= today).collect();
+        effective.sort_by(|a, b| a.from.cmp(&b.from));
+        for sched in effective {
             if sched.input > 0.0 { price.input = sched.input; }
             if sched.output > 0.0 { price.output = sched.output; }
             if sched.cache_read > 0.0 { price.cache_read = sched.cache_read; }
@@ -145,6 +214,8 @@ impl PricingEntry {
             if sched.cache_write_1h > 0.0 { price.cache_write_1h = sched.cache_write_1h; }
             if sched.cached_input > 0.0 { price.cached_input = sched.cached_input; }
             if sched.high_context.is_some() { price.high_context = sched.high_context; }
+            if sched.fast_multiplier > 0.0 { price.fast_multiplier = sched.fast_multiplier; }
+            if sched.ultrafast_multiplier > 0.0 { price.ultrafast_multiplier = sched.ultrafast_multiplier; }
         }
         price
     }
@@ -571,9 +642,16 @@ pub fn get_claude_pricing(model: &str) -> ClaudePricing {
 }
 
 pub fn get_codex_pricing(model: &str) -> CodexPricing {
+    get_codex_pricing_with_tier(model, ServiceTier::Standard).0
+}
+
+/// Standard Codex rates plus the factor a request on `tier` pays on top of
+/// them. Fast/Ultrafast scale every rate (short and long context) by that one
+/// factor, so a request's cost on `tier` is its Standard cost times it.
+pub fn get_codex_pricing_with_tier(model: &str, tier: ServiceTier) -> (CodexPricing, f64) {
     let p = resolved_pricing(&config().codex, "codex", model);
     let high = p.high_context;
-    CodexPricing {
+    let pricing = CodexPricing {
         input: p.input,
         output: p.output,
         cached_input: p.cached_input,
@@ -581,7 +659,8 @@ pub fn get_codex_pricing(model: &str) -> CodexPricing {
         high_input: high.map_or(p.input, |h| h.input),
         high_output: high.map_or(p.output, |h| h.output),
         high_cached_input: high.map_or(p.cached_input, |h| h.cached_input),
-    }
+    };
+    (pricing, p.tier_multiplier(tier))
 }
 
 pub fn get_kimi_pricing(model: &str) -> KimiPricing {
@@ -1675,6 +1754,92 @@ mod tests {
         assert!((flat.tier_for(1_000_000).input - 2.50).abs() < 0.001, "gpt-4o has no long tier");
     }
 
+    // --- Fast / Ultrafast service tiers ---
+
+    #[test]
+    fn service_tier_from_codex_values() {
+        assert_eq!(ServiceTier::from_codex(Some("priority")), ServiceTier::Fast);
+        assert_eq!(ServiceTier::from_codex(Some("ultrafast")), ServiceTier::Ultrafast);
+        for v in [Some("default"), Some("unset"), Some("flex"), None] {
+            assert_eq!(ServiceTier::from_codex(v), ServiceTier::Standard, "{v:?}");
+        }
+    }
+
+    // Spot-check against OpenAI's published Fast column (input / cached / output,
+    // and the >272K long tier where one exists).
+    #[test]
+    fn fast_rates_match_openai_table() {
+        let cases: &[(&str, [f64; 3], Option<[f64; 3]>)] = &[
+            ("gpt-6.3-astra", [16.00, 0.80, 80.00], Some([32.00, 1.60, 120.00])),
+            ("gpt-6-luna",    [0.20, 0.02, 1.00],   Some([0.40, 0.04, 1.50])),
+            ("gpt-6.1-terra", [2.00, 0.10, 10.00],  Some([4.00, 0.20, 15.00])),
+            ("gpt-5.5",       [12.50, 1.25, 75.00], None),
+            ("gpt-5.4",       [5.00, 0.50, 30.00],  None),
+            ("gpt-4o",        [4.25, 2.125, 17.00], None),
+            ("gpt-4o-mini",   [0.25, 0.125, 1.00],  None),
+        ];
+        // gpt-4o-mini's 5/3 factor isn't exact in decimal; cents-level is enough.
+        let close = |g: f64, w: f64| (g - w).abs() < 1e-5;
+        for (model, short, long) in cases {
+            let (p, m) = get_codex_pricing_with_tier(model, ServiceTier::Fast);
+            let got = [p.input * m, p.cached_input * m, p.output * m];
+            for (g, w) in got.iter().zip(short) {
+                assert!(close(*g, *w), "{model} short fast: got {got:?}, want {short:?}");
+            }
+            if let Some(long) = long {
+                let got = [p.high_input * m, p.high_cached_input * m, p.high_output * m];
+                for (g, w) in got.iter().zip(long) {
+                    assert!(close(*g, *w), "{model} long fast: got {got:?}, want {long:?}");
+                }
+            }
+        }
+    }
+
+    // No published Fast price → bill Standard rather than guess.
+    #[test]
+    fn model_without_fast_price_stays_standard() {
+        for model in ["gpt-5.5-pro", "gpt-6-cyber", "gpt-5-codex"] {
+            let (_, m) = get_codex_pricing_with_tier(model, ServiceTier::Fast);
+            assert_eq!(m, 1.0, "{model}");
+        }
+    }
+
+    // Ultrafast without its own multiplier falls back to Fast; gpt-6.2's 3x
+    // promotional Ultrafast ends after 2027-02-28 and becomes 6x.
+    #[test]
+    fn ultrafast_multiplier_fallback_and_schedule() {
+        let (_, luna) = get_codex_pricing_with_tier("gpt-6-luna", ServiceTier::Ultrafast);
+        assert_eq!(luna, 2.0, "no ultrafast price → Fast 2x");
+
+        let cfg: PricingConfig = serde_json::from_str(EMBEDDED_PRICING).unwrap();
+        let astra = find_pricing_in(&cfg.codex, "codex", "gpt-6.2-astra");
+        let promo = astra.resolve_for("2027-02-28");
+        let after = astra.resolve_for("2027-03-01");
+        assert_eq!(promo.tier_multiplier(ServiceTier::Ultrafast), 3.0);
+        assert_eq!(after.tier_multiplier(ServiceTier::Ultrafast), 6.0);
+        assert_eq!(after.tier_multiplier(ServiceTier::Fast), 2.0, "schedule must not reset Fast");
+        assert_eq!(after.input, 8.00, "multiplier-only schedule keeps base prices");
+    }
+
+    // A later multiplier-only schedule must not undo an earlier price change:
+    // schedules apply cumulatively, each overriding only the fields it sets.
+    #[test]
+    fn later_multiplier_schedule_keeps_earlier_price_change() {
+        let entry: PricingEntry = serde_json::from_str(
+            r#"{ "match": "m", "input": 1.0, "output": 2.0, "fast_multiplier": 2.0,
+                 "scheduled": [
+                   { "from": "2027-01-01", "input": 3.0, "output": 6.0 },
+                   { "from": "2027-02-01", "ultrafast_multiplier": 6.0 } ] }"#,
+        )
+        .unwrap();
+        let p = entry.resolve_for("2027-02-15");
+        assert_eq!((p.input, p.output), (3.0, 6.0), "price change survives");
+        assert_eq!(p.tier_multiplier(ServiceTier::Ultrafast), 6.0);
+        assert_eq!(p.tier_multiplier(ServiceTier::Fast), 2.0);
+        let before = entry.resolve_for("2026-12-31");
+        assert_eq!(before.input, 1.0);
+    }
+
     // GPT models routed through a Claude-shaped log get the same long tier.
     #[test]
     fn claude_log_gpt_model_uses_codex_long_context_tier() {
@@ -1817,8 +1982,12 @@ mod tests {
                 // row into opencode, or OpenCode/agy usage of the same model
                 // is billed at the short or pre-change rate.
                 assert_same_tier(name, &e.match_pattern, e.high_context, twin.high_context);
-                assert_eq!(twin.scheduled.len(), e.scheduled.len(), "{name} {:?} schedule differs", e.match_pattern);
-                for (s, t) in e.scheduled.iter().zip(&twin.scheduled) {
+                // Multiplier-only schedules (Codex Ultrafast) don't apply to
+                // OpenCode, whose logs carry no service tier.
+                let own: Vec<_> = e.scheduled.iter().filter(|s| s.changes_prices()).collect();
+                let theirs: Vec<_> = twin.scheduled.iter().filter(|s| s.changes_prices()).collect();
+                assert_eq!(theirs.len(), own.len(), "{name} {:?} schedule differs", e.match_pattern);
+                for (s, t) in own.into_iter().zip(theirs) {
                     assert_eq!(s.from, t.from, "{name} {:?} schedule date differs", e.match_pattern);
                     assert!((s.input - t.input).abs() < 1e-9, "{name} {:?} scheduled input differs", e.match_pattern);
                     assert!((s.output - t.output).abs() < 1e-9, "{name} {:?} scheduled output differs", e.match_pattern);
