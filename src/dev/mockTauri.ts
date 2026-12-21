@@ -179,6 +179,35 @@ function fixtureKiroBreakdown() {
   };
 }
 
+/** 30 days of hourly work: busy afternoons, quiet nights, lighter weekends. */
+function fixtureWorkHours() {
+  const HOUR = 3_600_000;
+  const now = Math.floor(Date.now() / HOUR) * HOUR;
+  const hours = [];
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 30 * 24 - 1; i >= 0; i--) {
+    const start = now - i * HOUR;
+    const d = new Date(start);
+    const h = d.getHours();
+    const weekend = d.getDay() === 0 || d.getDay() === 6;
+    const base = h >= 9 && h <= 23 ? 1 : h <= 3 ? 0.4 : 0.08;
+    const load = base * (weekend ? 0.35 : 1) * (0.5 + rand());
+    if (load < 0.05) continue;
+    const claudeWall = Math.min(60, Math.round(60 * Math.min(1, load * 1.1))) * 60_000;
+    const codexWall = Math.min(60, Math.round(60 * Math.min(1, load * 0.7))) * 60_000;
+    hours.push({
+      start_ms: start,
+      wall_ms: Math.max(claudeWall, codexWall),
+      providers: {
+        claude: { active_ms: Math.round(claudeWall * (1 + load * 2.2)), tasks: Math.round(load * 40), wall_ms: claudeWall },
+        codex: { active_ms: Math.round(codexWall * (1 + load * 1.4)), tasks: Math.round(load * 15), wall_ms: codexWall },
+      },
+    });
+  }
+  return { scanning: false, idle_gap_minutes: 5, hours };
+}
+
 export function installMockTauri(): void {
   // "API였다면?" QA: ?mockScenario=teamai|login|override|none, ?mockLang=ko, ?mockColor=light,
   // ?mockRegion=KR|none (OS 지역; 시간대는 브라우저/Playwright timezoneId 그대로)
@@ -216,6 +245,7 @@ export function installMockTauri(): void {
     get_omp_stats: () => stats,
     get_hermes_stats: () => stats,
     get_kiro_breakdown: () => kiroBreakdown,
+    get_work_hours: () => fixtureWorkHours(),
     is_codex_available: () => true,
     is_kiro_available: () => true,
     is_omo_available: () => true,

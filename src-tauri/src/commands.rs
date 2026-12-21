@@ -29,6 +29,7 @@ use crate::teamai_usage::{self, TeamAIUsage};
 use crate::fx_rates::{self, FxRates};
 use crate::oauth_usage::{self, ClaudeSubscription};
 use crate::system_region;
+use crate::worktime::{self, Source, WorkHours};
 
 use tauri::Emitter;
 use tauri_plugin_dialog::DialogExt;
@@ -86,6 +87,22 @@ pub async fn get_codex_stats(app: tauri::AppHandle) -> Result<AllStats, String> 
         }
         Err(e) => Err(e),
     }
+}
+
+/// "AI 근무 시간": hourly work buckets for the last `days` days. Starts a
+/// background scan of new log lines; `scanning` tells the UI to poll again.
+#[tauri::command]
+pub fn get_work_hours(days: u32) -> WorkHours {
+    let prefs = get_preferences();
+    let mut sources = Vec::new();
+    if prefs.include_claude {
+        sources.push((Source::Claude, ClaudeCodeProvider::new(prefs.config_dirs).project_roots()));
+    }
+    if prefs.include_codex {
+        sources.push((Source::Codex, CodexProvider::new(prefs.codex_dirs).session_roots().to_vec()));
+    }
+    worktime::refresh(sources);
+    worktime::snapshot(days)
 }
 
 #[tauri::command]

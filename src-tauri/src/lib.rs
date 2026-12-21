@@ -10,6 +10,7 @@ mod system_region;
 mod teamai_usage;
 mod url_metadata;
 mod webhooks;
+mod worktime;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -1261,6 +1262,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_all_stats,
             commands::get_codex_stats,
+            commands::get_work_hours,
             commands::is_codex_available,
             commands::get_opencode_stats,
             commands::is_opencode_available,
