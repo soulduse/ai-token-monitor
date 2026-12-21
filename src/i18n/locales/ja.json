@@ -34,6 +34,7 @@
   "today.costTooltipTitle": "推定APIコスト ($/MTok)",
   "today.costTooltipNote": "サブスクリプションプランのユーザーはトークン単位ではなく定額料金を支払います。",
   "today.costTooltipGrokHighContext": "Grok: 200K トークン以上のプロンプトは表示料金の 2 倍で課金されます。",
+  "cost.fastPremiumHint": "Codex Fast/Ultrafastの割増: 該当リクエストにStandardではなくOpenAIのFast・Ultrafast API料金を適用した場合の追加額(推定)です。APIキー利用時は実際に追加請求され、ChatGPTログイン時は通常、追加料金の代わりにプランの利用枠が速く減ります(プランごとの倍率。クレジットや従量課金プランでは請求される場合があります)。コストには含まれません。",
   "today.costTooltipModel": "モデル",
   "today.costTooltipIn": "入力",
   "today.costTooltipOut": "出力",

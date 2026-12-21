@@ -108,6 +108,7 @@ function mergeStats(statsList: AllStats[]): AllStats {
           existing.tokens[model] = (existing.tokens[model] ?? 0) + tokens;
         }
         existing.cost_usd += d.cost_usd;
+        existing.fast_premium_usd = (existing.fast_premium_usd ?? 0) + (d.fast_premium_usd ?? 0);
         existing.messages += d.messages;
         existing.sessions += d.sessions;
         existing.tool_calls += d.tool_calls;
@@ -123,6 +124,7 @@ function mergeStats(statsList: AllStats[]): AllStats {
           date: d.date,
           tokens: { ...d.tokens },
           cost_usd: d.cost_usd,
+          fast_premium_usd: d.fast_premium_usd ?? 0,
           messages: d.messages,
           sessions: d.sessions,
           tool_calls: d.tool_calls,

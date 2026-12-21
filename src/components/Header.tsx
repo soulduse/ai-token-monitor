@@ -13,6 +13,7 @@ import type { AllStats } from "../lib/types";
 import type { UpdaterState } from "../hooks/useUpdater";
 import { formatTokens, formatCost, getTotalTokens, toLocalDateStr } from "../lib/format";
 import { shortenModelName } from "../lib/statsHelpers";
+import { hasFastPremium } from "./FastPremium";
 import { useI18n } from "../i18n/I18nContext";
 import { useSettings } from "../contexts/SettingsContext";
 
@@ -89,9 +90,13 @@ export function Header({ stats, statsLoading = false, updater }: Props) {
     const today = stats.daily.find((d) => d.date === todayStr);
     const todayTokens = today ? getTotalTokens(today.tokens) : 0;
     const todayCost = today?.cost_usd ?? 0;
+    const todayFast = today?.fast_premium_usd ?? 0;
 
     const totalTokens = stats.daily.reduce((sum, d) => sum + getTotalTokens(d.tokens), 0);
     const totalCost = stats.daily.reduce((sum, d) => sum + d.cost_usd, 0);
+    const totalFast = stats.daily.reduce((sum, d) => sum + (d.fast_premium_usd ?? 0), 0);
+    // Same "+$X Fast" note the cards show; the surcharge is not part of the cost.
+    const fastNote = (usd: number) => (hasFastPremium(usd) ? ` (+${formatCost(usd)} Fast)` : "");
 
     const lines = [
       `# ${t("export.title")}`,
@@ -99,12 +104,12 @@ export function Header({ stats, statsLoading = false, updater }: Props) {
       ``,
       `## ${t("export.today")}`,
       `- ${t("export.tokens")}: ${formatTokens(todayTokens, "full")}`,
-      `- ${t("export.cost")}: ${formatCost(todayCost)}`,
+      `- ${t("export.cost")}: ${formatCost(todayCost)}${fastNote(todayFast)}`,
       `- ${t("export.messages")}: ${today?.messages ?? 0}`,
       ``,
       `## ${t("export.allTime")}`,
       `- ${t("export.totalTokens")}: ${formatTokens(totalTokens, "full")}`,
-      `- ${t("export.totalCost")}: ${formatCost(totalCost)}`,
+      `- ${t("export.totalCost")}: ${formatCost(totalCost)}${fastNote(totalFast)}`,
       `- ${t("export.totalSessions")}: ${stats.total_sessions}`,
       `- ${t("export.totalMessages")}: ${stats.total_messages}`,
       ``,

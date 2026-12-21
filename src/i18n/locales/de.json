@@ -34,6 +34,7 @@
   "today.costTooltipTitle": "Geschätzte API-Kosten ($/MTok)",
   "today.costTooltipNote": "Abo-Nutzer zahlen eine Pauschale, nicht pro Token.",
   "today.costTooltipGrokHighContext": "Grok: Prompts ab 200K Tokens werden zum doppelten angegebenen Satz abgerechnet.",
+  "cost.fastPremiumHint": "Codex-Fast/Ultrafast-Aufschlag: geschätzte Mehrkosten dieser Anfragen zu OpenAIs Fast- bzw. Ultrafast-API-Preisen statt Standard. Mit API-Schlüssel wird das zusätzlich berechnet; mit ChatGPT-Anmeldung sinkt stattdessen meist dein Plan-Kontingent schneller (mit planabhängigen Faktoren), bei Credits oder nutzungsbasierten Tarifen können Kosten anfallen. Nicht in den Kosten enthalten.",
   "today.costTooltipModel": "Modell",
   "today.costTooltipIn": "Eingabe",
   "today.costTooltipOut": "Ausgabe",

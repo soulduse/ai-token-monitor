@@ -34,6 +34,7 @@
   "today.costTooltipTitle": "預估 API 費用 ($/MTok)",
   "today.costTooltipNote": "訂閱方案使用者支付固定費用，而非按令牌計費。",
   "today.costTooltipGrokHighContext": "Grok：達到 200K 權杖以上的提示會以所示費率的兩倍計費。",
+  "cost.fastPremiumHint": "Codex Fast/Ultrafast 加價：這些請求以 OpenAI Fast·Ultrafast API 價格而非 Standard 價格計算時增加的金額（估算）。使用 API 金鑰時會實際額外計費；使用 ChatGPT 登入時通常不額外付費，而是更快消耗方案額度（依方案倍率；使用點數或依用量計費方案時可能會計費）。不計入費用。",
   "today.costTooltipModel": "模型",
   "today.costTooltipIn": "輸入",
   "today.costTooltipOut": "輸出",

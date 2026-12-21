@@ -34,6 +34,7 @@
   "today.costTooltipTitle": "Tahmini API maliyeti ($/MTok)",
   "today.costTooltipNote": "Abonelik planı kullanıcıları token başına değil, sabit ücret öder.",
   "today.costTooltipGrokHighContext": "Grok: 200K token ve üzeri istemler belirtilen ücretin iki katı üzerinden faturalandırılır.",
+  "cost.fastPremiumHint": "Codex Fast/Ultrafast ek ücreti: bu isteklerin Standard yerine OpenAI Fast veya Ultrafast API fiyatlarıyla tahmini ek maliyeti. API anahtarıyla ek olarak faturalandırılır; ChatGPT girişiyle genellikle bunun yerine plan kotan daha hızlı azalır (plana özgü çarpanlarla), ancak kredi veya kullanıma dayalı planlarda ücret alınabilir. Maliyete dahil değildir.",
   "today.costTooltipModel": "Model",
   "today.costTooltipIn": "Girdi",
   "today.costTooltipOut": "Çıktı",

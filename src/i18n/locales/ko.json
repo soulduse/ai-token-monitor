@@ -34,6 +34,7 @@
   "today.costTooltipTitle": "예상 API 비용 ($/MTok)",
   "today.costTooltipNote": "구독 플랜 사용자는 토큰당 요금이 아닌 구독료를 지불합니다.",
   "today.costTooltipGrokHighContext": "Grok: 200K 토큰 이상 프롬프트는 표시된 요율의 2배로 청구됩니다.",
+  "cost.fastPremiumHint": "Codex Fast/Ultrafast 할증: 해당 요청에 Standard 대신 OpenAI Fast·Ultrafast API 단가를 적용했을 때 늘어나는 금액(추정)입니다. API 키로 쓰면 실제로 더 청구되고, ChatGPT 로그인으로 쓰면 대개 추가 요금 대신 플랜 한도가 더 빨리 줄어듭니다(플랜별 배율 적용, 크레딧·사용량 기반 요금제는 청구될 수 있음). 비용에는 포함되지 않습니다.",
   "today.costTooltipModel": "모델",
   "today.costTooltipIn": "입력",
   "today.costTooltipOut": "출력",

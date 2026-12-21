@@ -34,6 +34,7 @@
   "today.costTooltipTitle": "Estimated API cost ($/MTok)",
   "today.costTooltipNote": "Subscription plan users pay a flat rate, not per-token.",
   "today.costTooltipGrokHighContext": "Grok: prompts at or above 200K tokens bill at double the listed rate.",
+  "cost.fastPremiumHint": "Codex Fast/Ultrafast surcharge: the estimated extra cost of those requests at OpenAI's Fast or Ultrafast API rates over Standard. With an API key this is billed on top; with a ChatGPT sign-in it usually uses up your plan allowance faster instead (at plan-specific multipliers), though credits or usage-based plans can be charged. Not included in the cost.",
   "today.costTooltipModel": "Model",
   "today.costTooltipIn": "In",
   "today.costTooltipOut": "Out",
