@@ -52,6 +52,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Offline sync regression tests
+        run: npm run test:sync
+
       - name: TypeScript check
         run: npx tsc --noEmit
 

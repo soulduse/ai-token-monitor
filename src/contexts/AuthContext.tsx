@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from "react";
 import type { ReactNode } from "react";
 import { supabase } from "../lib/supabase";
 import { onOpenUrl } from "@tauri-apps/plugin-deep-link";
@@ -48,7 +48,6 @@ const AuthContext = createContext<AuthContextType>({
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<{ nickname: string; avatar_url: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [oauthFallback, setOauthFallback] = useState<OAuthFallback | null>(null);
   const available = supabase !== null;
@@ -64,21 +63,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      const u = session?.user ?? null;
-      setUser(u);
-      setLoading(false);
-      if (u) upsertProfile(u);
-    });
-
+    // INITIAL_SESSION covers startup. Do not race a second getSession() or
+    // rewrite unchanged profiles on each token refresh.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      const u = session?.user ?? null;
-      setUser(u);
-      if (u) {
-        upsertProfile(u);
-      } else {
-        setProfile(null);
-      }
+      setUser(session?.user ?? null);
+      setLoading(false);
     });
 
     return () => subscription.unsubscribe();
@@ -176,23 +165,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user) setOauthFallback(null);
   }, [user]);
 
-  const upsertProfile = useCallback(async (u: User) => {
-    if (!supabase) return;
-
-    const nickname = u.user_metadata?.user_name
-      || u.user_metadata?.preferred_username
-      || u.email?.split("@")[0]
-      || "Anonymous";
-    const avatar_url = u.user_metadata?.avatar_url || null;
-
-    await supabase.from("profiles").upsert({
-      id: u.id,
-      nickname,
-      avatar_url,
-    }, { onConflict: "id" });
-
-    setProfile({ nickname, avatar_url });
-  }, []);
+  const profileName = user?.user_metadata?.user_name || user?.user_metadata?.preferred_username
+    || user?.email?.split("@")[0] || "Anonymous";
+  const avatar = user?.user_metadata?.avatar_url || null;
+  // Derive the display profile from the same render as the user. No frame
+  // should ever display the previous account's avatar after a session change.
+  const userId = user?.id;
+  const profile = useMemo(() => userId ? { nickname: profileName, avatar_url: avatar } : null,
+    [userId, profileName, avatar]);
+  useEffect(() => {
+    if (!userId || !profile || !supabase) return;
+    void supabase.from("profiles").upsert({ id: userId, ...profile }, { onConflict: "id" })
+      .then(({ error }) => { if (error) console.warn("[leaderboard] profile sync failed"); });
+  }, [userId, profile]);
 
   const signIn = useCallback(async () => {
     if (!supabase) return;
@@ -279,7 +264,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await supabase.auth.signOut();
     processedCodes.current.clear();
     setUser(null);
-    setProfile(null);
     setLoading(false);
   }, []);
 

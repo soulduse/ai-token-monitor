@@ -1,3 +1,4 @@
+import { sendSnapshot, type SyncResult } from "../lib/snapshotSync";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { supabase } from "../lib/supabase";
@@ -14,20 +15,13 @@ interface UseSnapshotUploaderProps {
   provider: LeaderboardProvider;
 }
 
-/**
- * Custom event dispatched after a successful snapshot upload. Leaderboard
- * display hooks listen for this to optimistic-patch the current user's row
- * with the new numbers in `detail` instead of forcing a full refetch.
- */
+// Invalidation only. A device never knows the merged multi-device total.
 export const SNAPSHOT_UPLOADED_EVENT = "leaderboard-snapshot-uploaded";
 
 export interface SnapshotUploadedDetail {
+  userId: string;
   provider: LeaderboardProvider;
-  today: string;
-  total_tokens: number;
-  cost_usd: number;
-  messages: number;
-  sessions: number;
+  today?: string; // omitted for historical backfill, including stale cleanup
 }
 
 // 15 min auto-upload floor. File watcher fires on every Claude/Codex write,
@@ -43,6 +37,8 @@ interface UploadState {
   lastUploadAt: number;
   lastTodayPayload: string | null;
   lastCleanupAt: number;
+  pending?: Promise<SyncResult>;
+  retryAt?: number;
 }
 
 const uploadStateByKey = new Map<string, UploadState>();
@@ -97,7 +93,7 @@ function buildTodayRow(
 }
 
 function payloadFingerprint(row: RowPayload): string {
-  return `${row.total_tokens}|${row.cost_usd}|${row.messages}|${row.sessions}`;
+  return `${row.date}|${row.total_tokens}|${row.cost_usd}|${row.messages}|${row.sessions}`;
 }
 
 function buildStaleDates(stats: AllStats, today: string): string[] {
@@ -118,55 +114,31 @@ function buildStaleDates(stats: AllStats, today: string): string[] {
 }
 
 async function callSyncRpc(
+  userId: string,
   provider: LeaderboardProvider,
   deviceId: string,
   rows: RowPayload[],
   staleDates: string[],
-): Promise<boolean> {
-  if (!supabase) return false;
-  if (rows.length === 0 && staleDates.length === 0) return false;
-  // Browser QA mock serves fixture stats — never let them reach the shared
-  // production leaderboard. Compile-time no-op in release builds.
-  if (isMockTauriSession()) {
-    console.warn("[mockTauri] leaderboard upload blocked — fixture data must not reach production");
-    return false;
-  }
-  const { error } = await supabase.rpc("sync_device_snapshots", {
+): Promise<SyncResult> {
+  const client = supabase;
+  if (!client || (!rows.length && !staleDates.length) || isMockTauriSession()) return "invalid";
+  const result = await sendSnapshot(userId, async () => {
+    const { data } = await client.auth.getSession();
+    return data.session ?? undefined;
+  }, token => client.rpc("sync_device_snapshots", {
     p_provider: provider,
     p_device_id: deviceId,
     p_rows: rows,
     p_stale_dates: staleDates,
-  });
-  if (error) {
-    // Swallowing this silently makes a rejected upload indistinguishable from
-    // "nobody has data yet": the leaderboard just renders its empty state. The
-    // common cause is a provider the server does not know — sync_device_snapshots
-    // raises 'Invalid provider' until the matching migration is deployed — which
-    // is invisible without a log line. Callers still get a boolean; this only
-    // adds the diagnosis.
-    console.error(
-      `[leaderboard] sync_device_snapshots rejected provider="${provider}" ` +
-        `(${rows.length} rows, ${staleDates.length} stale): ${error.message}`,
-    );
-    return false;
-  }
-  return true;
+  }).setHeader("Authorization", "Bearer " + token));
+  if (result !== "ok") console.warn("[leaderboard] upload deferred", provider, result);
+  return result;
 }
 
-function dispatchUploaded(provider: LeaderboardProvider, todayRow: RowPayload | null) {
-  if (!todayRow) return;
-  window.dispatchEvent(
-    new CustomEvent<SnapshotUploadedDetail>(SNAPSHOT_UPLOADED_EVENT, {
-      detail: {
-        provider,
-        today: todayRow.date,
-        total_tokens: todayRow.total_tokens,
-        cost_usd: todayRow.cost_usd,
-        messages: todayRow.messages,
-        sessions: todayRow.sessions,
-      },
-    }),
-  );
+function dispatchUploaded(userId: string, provider: LeaderboardProvider, today?: string) {
+  window.dispatchEvent(new CustomEvent<SnapshotUploadedDetail>(SNAPSHOT_UPLOADED_EVENT, {
+    detail: { userId, provider, today },
+  }));
 }
 
 /**
@@ -182,7 +154,8 @@ function dispatchUploaded(provider: LeaderboardProvider, todayRow: RowPayload | 
  * of magnitude.
  */
 export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnapshotUploaderProps) {
-  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [device, setDevice] = useState<{ owner: string; id: string } | null>(null);
+  const deviceId = device && device.owner === user?.id ? device.id : null;
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const throttleRetryRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const statsRef = useRef<AllStats | null>(null);
@@ -193,13 +166,13 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
     let cancelled = false;
 
     if (!user) {
-      setDeviceId(null);
+      setDevice(null);
       return () => { cancelled = true; };
     }
 
     const cached = stableDeviceIdCache.get(user.id);
     if (cached) {
-      setDeviceId(cached);
+      setDevice({ owner: user.id, id: cached });
       return () => { cancelled = true; };
     }
 
@@ -207,16 +180,23 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
       .then((derivedId) => {
         if (cancelled) return;
         stableDeviceIdCache.set(user.id, derivedId);
-        setDeviceId(derivedId);
+        setDevice({ owner: user.id, id: derivedId });
       })
       .catch(() => {
-        if (!cancelled) setDeviceId(null);
+        if (!cancelled) setDevice(null);
       });
 
     return () => { cancelled = true; };
   }, [user?.id]);
 
   const stateKey = user && deviceId ? `${user.id}:${provider}:${deviceId}` : null;
+
+  // A backfill may wait for another upload or be invoked by an old runner.
+  const activeKey = useRef<string | null>(null);
+  useEffect(() => {
+    activeKey.current = optedIn ? stateKey : null;
+    return () => { activeKey.current = null; };
+  }, [stateKey, optedIn]);
 
   // Auto upload: today only, 15min throttle, skipped if values unchanged.
   // If a stats change lands inside the throttle window, we don't drop it —
@@ -225,7 +205,9 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
   useEffect(() => {
     if (!supabase || !user || !optedIn || !stats || !deviceId || !stateKey) return;
 
+    let cancelled = false;
     const attempt = async () => {
+      if (cancelled) return;
       throttleRetryRef.current = undefined;
       const liveStats = statsRef.current;
       if (!liveStats) return;
@@ -238,12 +220,14 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
       const fingerprint = payloadFingerprint(todayRow);
       const now = Date.now();
 
+      if (state.pending) {
+        await state.pending;
+        if (!cancelled) throttleRetryRef.current = setTimeout(attempt, 500);
+        return;
+      }
       if (state.lastTodayPayload === fingerprint) return;
-
-      const sinceLast = now - state.lastUploadAt;
-      if (sinceLast < MIN_AUTO_UPLOAD_INTERVAL_MS) {
-        const wait = MIN_AUTO_UPLOAD_INTERVAL_MS - sinceLast;
-        if (throttleRetryRef.current) clearTimeout(throttleRetryRef.current);
+      const wait = Math.max(state.retryAt ?? 0, state.lastUploadAt + MIN_AUTO_UPLOAD_INTERVAL_MS) - now;
+      if (wait > 0) {
         throttleRetryRef.current = setTimeout(attempt, wait);
         return;
       }
@@ -253,11 +237,18 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
       // on the Nano instance. The 30-day cutoff inside sync_device_snapshots
       // already self-prunes unused device entries, and manualBackfill still
       // runs buildStaleDates when users trigger a full resync.
-      const ok = await callSyncRpc(provider, deviceId, [todayRow], []);
-      if (ok) {
-        state.lastUploadAt = now;
+      state.pending = callSyncRpc(user.id, provider, deviceId, [todayRow], []);
+      const result = await state.pending;
+      state.pending = undefined;
+      if (result === "ok") {
+        state.retryAt = 0;
+        state.lastUploadAt = Date.now();
         state.lastTodayPayload = fingerprint;
-        dispatchUploaded(provider, todayRow);
+        dispatchUploaded(user.id, provider, todayRow.date);
+      } else {
+        const delay = result === "invalid" ? MIN_AUTO_UPLOAD_INTERVAL_MS : 60_000;
+        state.retryAt = Date.now() + delay;
+        if (!cancelled) throttleRetryRef.current = setTimeout(attempt, delay);
       }
     };
 
@@ -265,29 +256,29 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
     debounceRef.current = setTimeout(attempt, 500);
 
     return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
+      cancelled = true;
+      clearTimeout(throttleRetryRef.current);
+      clearTimeout(debounceRef.current);
     };
   }, [stats, user, optedIn, provider, deviceId, stateKey]);
-
-  // Clear any pending throttle retry when the uploader unmounts or loses its key
-  useEffect(() => {
-    return () => {
-      if (throttleRetryRef.current) clearTimeout(throttleRetryRef.current);
-    };
-  }, []);
 
   // Explicit backfill entry point. Called by:
   //   1. Leaderboard first-visit auto-trigger (one-time, gated by localStorage flag)
   //   2. Manual "Upload my past data" button
   const manualBackfill = useCallback(
     async (days: number = BACKFILL_DAYS): Promise<boolean> => {
-      if (!supabase || !user || !optedIn || !stats || !deviceId || !stateKey) return false;
+      if (!supabase || !user || !optedIn || !deviceId || !stateKey) return false;
+      const state = getUploadState(stateKey);
+      while (state.pending) await state.pending;
+      // Build the backfill from the latest local values only after acquiring the slot.
+      const current = statsRef.current;
+      if (!current || activeKey.current !== stateKey) return false;
       const today = toLocalDateStr(new Date());
       const start = new Date();
       start.setDate(start.getDate() - (days - 1));
       const startStr = toLocalDateStr(start);
 
-      const rows: RowPayload[] = stats.daily
+      const rows: RowPayload[] = current.daily
         // Hydrated days are server-sourced — echoing them back would double-count
         // them under this device until the original device entry expires.
         .filter((d) => d.date >= startStr && d.date <= today && !d.hydrated)
@@ -299,19 +290,21 @@ export function useSnapshotUploader({ stats, user, optedIn, provider }: UseSnaps
           sessions: d.sessions,
         }));
 
-      const staleDates = buildStaleDates(stats, today);
-      const ok = await callSyncRpc(provider, deviceId, rows, staleDates);
+      const staleDates = buildStaleDates(current, today);
+      state.pending = callSyncRpc(user.id, provider, deviceId, rows, staleDates);
+      const ok = await state.pending === "ok";
+      state.pending = undefined;
       if (ok) {
-        const state = getUploadState(stateKey);
+        state.retryAt = 0;
         state.lastUploadAt = Date.now();
         state.lastCleanupAt = Date.now();
         const todayRow = rows.find((r) => r.date === today) ?? null;
         if (todayRow) state.lastTodayPayload = payloadFingerprint(todayRow);
-        dispatchUploaded(provider, todayRow);
+        dispatchUploaded(user.id, provider);
       }
       return ok;
     },
-    [user, optedIn, stats, deviceId, provider, stateKey],
+    [user, optedIn, deviceId, provider, stateKey],
   );
 
   return { manualBackfill, deviceId, ready: !!stateKey };
