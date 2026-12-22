@@ -7,12 +7,12 @@
 
 ![AI Token Monitor — 在菜单栏实时追踪 AI 编程工具的令牌与费用](images/hero.png)
 
-**AI Token Monitor** 是一款轻量的 macOS / Windows 系统托盘应用,全天候回答一个问题:*我的 AI 编程工具到底花了多少钱?* 它读取 **Claude Code**、**Codex**、**OpenCode**、**Gemini CLI**、**GJC**、**Grok** 和 **Kiro** 本来就在写入的本地会话日志,按各模型单价(含缓存读取)为每个令牌计费,并把今日支出直接显示在时钟旁边——图表、套餐限额提醒、可选的排行榜、聊天和 Webhook 通知都只需一次点击。
+**AI Token Monitor** 是一款轻量的 macOS / Windows 系统托盘应用,全天候回答一个问题:*我的 AI 编程工具到底花了多少钱?* 它读取 **Claude Code**、**Codex**、**OpenCode**、**Gemini CLI**、**GJC**、**Grok** 和 **Kiro** 本来就在写入的本地会话日志,按各模型单价(含缓存读取)为每个令牌计费,并把今日支出直接显示在时钟旁边——图表、套餐限额提醒、可选的排行榜和 Webhook 通知都只需一次点击。
 
 - **零配置** — 无需 API 密钥、无需代理。只要运行过一次 Claude Code 或 Codex,即刻可用。
 - **支出一目了然** — 菜单栏 / 系统托盘实时显示费用,点击即可打开完整仪表盘。
 - **抢先于限额** — 实时显示 5 小时会话与每周套餐限额进度条,并在触顶前通过 Discord / Slack / Telegram 提醒。
-- **隐私优先** — 默认 100% 离线;排行榜、聊天和 Webhook 均为严格可选。
+- **隐私优先** — 默认 100% 离线;排行榜和 Webhook 均为严格可选。
 
 | 概览 | 分析 | 排行榜 |
 |:---:|:---:|:---:|
@@ -36,7 +36,7 @@
 2. **本地解析与计费** — Rust 引擎对条目去重,应用各模型单价(含缓存读取),文件一变化立即重新汇总
 3. **随处可见** — 托盘费用显示、仪表盘图表、套餐限额提醒条,以及可选的 Webhook 通知
 
-以上全部在你的电脑上完成。除非你主动开启排行榜、聊天或 Webhook,应用**不会发出任何网络请求**——即使开启,也只会共享汇总数据,绝不会共享代码或对话内容。
+以上全部在你的电脑上完成。除非你主动开启排行榜或 Webhook,应用**不会发出任何网络请求**——即使开启,也只会共享汇总数据,绝不会共享代码或对话内容。
 
 ## 主要功能
 
@@ -58,7 +58,6 @@
 - **7 天 TOP 10 网格** — 直观展示排名历史
 - **迷你个人资料** — 活动热力图、连续使用天数、外部资料链接
 - **徽章** — Card / Compact / Flat Square 样式,可导出为 PNG / SVG / Markdown 或动态 URL,嵌入到 GitHub README 中
-- **聊天** — 面向排行榜成员的应用内聊天,支持提及、回复、图片附件、未读徽章、正在输入提示以及 AI 翻译
 - **AI 报告 (Wrapped)** — 月度/年度回顾卡片(最常用模型、最忙碌的一天、连续记录)
 - **收据视图** — 今日 / 本周 / 本月 / 全部 的收据式使用摘要
 - **薪资对比** — 将 AI 支出换算为月薪占比(拿铁 / Netflix / 炸鸡)
@@ -74,7 +73,6 @@
 - **10 种语言** — English, 한국어, 日本語, 简体中文, 繁體中文, Français, Español, Deutsch, Türkçe, Italiano
 - **数字格式** — 紧凑(`377.0K`)/ 完整(`377,000`)切换
 - **开机自启** — 可选开机自动启动
-- **AI 翻译** — 添加 Gemini / OpenAI / Anthropic API 密钥后可翻译聊天消息(密钥在本地加密存储)
 - **自动隐藏** — 点击窗口外自动隐藏
 
 ## 从源码安装
@@ -102,7 +100,7 @@ npm run tauri build   # 生产构建
 
 1. 启动应用后,系统托盘(macOS 菜单栏 / Windows 任务栏)中会出现图标
 2. 点击图标打开使用量仪表板
-3. 在 **概览**、**分析**、**排行榜** 和 **聊天** 标签之间切换
+3. 在 **概览**、**分析** 和 **排行榜** 标签之间切换
 
 ### 标签说明
 
@@ -111,7 +109,6 @@ npm run tauri build   # 生产构建
 | **概览** | 今日摘要、7 天图表、周/月汇总、8 周热力图、用量提醒栏 |
 | **分析** | 全年活动图(2D/3D)、30 天图表、模型分析、缓存效率 |
 | **排行榜** | 使用量排名、7 天 TOP 10 网格、徽章、迷你个人资料 |
-| **聊天** | 与排行榜成员实时聊天 — 提及、回复、图片、AI 翻译 |
 
 ### 顶栏操作
 
@@ -125,20 +122,19 @@ npm run tauri build   # 生产构建
 
 ### 设置
 
-设置分为 4 个标签:
+设置分为 3 个标签:
 
 | 标签 | 选项 |
 |------|------|
 | **常规** | 主题、语言、外观、数字格式、菜单栏费用、开机自启、月薪、用量提醒、Claude/Codex 目录、Claude 用量追踪(OAuth) |
 | **账户** | GitHub 登录、排行榜共享、个人资料链接 |
-| **AI** | Gemini / OpenAI / Anthropic API 密钥(聊天翻译,本地加密存储) |
 | **Webhooks** | Discord / Slack / Telegram Webhook URL、提醒阈值、监控窗口、重置通知 |
 
-### 排行榜与聊天
+### 排行榜
 
 1. 在 设置 → 账户 中启用 "共享使用数据"
 2. 点击 "使用 GitHub 登录"
-3. 在排行榜标签查看排名,在聊天标签参与对话
+3. 在排行榜标签查看排名
 
 共享的数据:每日令牌总量、费用、消息/会话数。**不共享代码或对话内容。**
 
@@ -157,7 +153,7 @@ npm run tauri build   # 生产构建
 | **omp** (oh-my-pi) | `~/.omp/agent/sessions/*/*.jsonl` | 与 Pi 相同的会话格式（预计算成本，按 API 响应 ID 去重）。同时读取配置文件目录（`~/.omp/profiles/<名称>/agent/sessions`）、存在时的 XDG 目录（`$XDG_DATA_HOME/omp/sessions`），以及每个会话文件夹内的子代理/顾问记录。为避免重复计数，`PI_CODING_AGENT_DIR`/`PI_CODING_AGENT_SESSION_DIR` 仅由 Pi 来源读取。 |
 | **Antigravity CLI**（`agy`，实验性） | `~/.gemini/antigravity-cli/conversations/*.db` | 每个会话一个 SQLite 数据库；从未公开的 protobuf 元数据中解析每次调用的输入/输出 token（含思考），按 Gemini 价格计费，按响应 ID 去重。CLI 不记录缓存读取，按 0 计。Antigravity IDE 的会话文件已加密，不受支持。 |
 
-**网络请求**:仅在开启排行榜/聊天时(向 Supabase 发送汇总数据)或 Webhook 触发时才会发起网络请求。不使用这些功能时,应用完全离线运行。配置 AI 翻译密钥后,才会直接向相应提供商发送请求。
+**网络请求**:仅在开启排行榜时(向 Supabase 发送汇总数据)或 Webhook 触发时才会发起网络请求。不使用这些功能时,应用完全离线运行。
 
 ## 架构
 
@@ -165,15 +161,14 @@ npm run tauri build   # 生产构建
 ┌────────────────────────────────────┐
 │  前端 (React 19 + Vite)            │
 │  ├── PopoverShell / Header         │
-│  ├── TabBar (4 标签)               │
+│  ├── TabBar (3 标签)               │
 │  ├── TodaySummary / DailyChart     │
 │  ├── ActivityGraph (2D/3D) / Heatmap│
 │  ├── ModelBreakdown / CacheEfficiency│
 │  ├── Leaderboard + Grid + Badges   │
-│  ├── Chat + MentionAutocomplete    │
 │  ├── MiniProfile / Wrapped / Receipt│
 │  ├── SalaryComparator / UsageAlertBar│
-│  └── SettingsOverlay (4 标签)      │
+│  └── SettingsOverlay (3 标签)      │
 ├────────────────────────────────────┤
 │  后端 (Tauri v2 / Rust)            │
 │  ├── JSONL 会话解析器 (Claude/Codex/OpenCode)│
@@ -184,9 +179,8 @@ npm run tauri build   # 生产构建
 │  └── 偏好设置 + 加密密钥           │
 ├────────────────────────────────────┤
 │  外部服务 (可选)                   │
-│  ├── Supabase (排行榜 + 聊天)      │
-│  ├── Discord / Slack / Telegram    │
-│  └── Gemini / OpenAI / Anthropic   │
+│  ├── Supabase (排行榜)             │
+│  └── Discord / Slack / Telegram    │
 └────────────────────────────────────┘
 ```
 

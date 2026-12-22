@@ -6,27 +6,23 @@ import { useSettings } from "../contexts/SettingsContext";
 import { useOnboarding } from "../contexts/OnboardingContext";
 import { useAuth } from "../hooks/useAuth";
 import { restoreServerHistory } from "../lib/serverHistory";
-import { defaultCli, translatesWithCli } from "../lib/translationMode";
-import { useCliTools } from "../hooks/useCliTools";
 import { useI18n, LANGUAGE_OPTIONS } from "../i18n/I18nContext";
 import { InfoTooltip } from "./InfoTooltip";
 import type { Locale } from "../i18n/I18nContext";
 
-type SettingsTab = "general" | "account" | "ai" | "webhooks";
+type SettingsTab = "general" | "account" | "webhooks";
 
 interface Props {
   visible: boolean;
   onClose: () => void;
-  initialTab?: SettingsTab;
-  centered?: boolean;
 }
 
-export function SettingsOverlay({ visible, onClose, initialTab, centered }: Props) {
+export function SettingsOverlay({ visible, onClose }: Props) {
   const { prefs, updatePrefs } = useSettings();
   const { start: startOnboarding } = useOnboarding();
   const { user, profile, signIn, signOut, showOauthFallback, available: leaderboardAvailable } = useAuth();
   const [appVersion, setAppVersion] = useState("");
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? "general");
+  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
   const t = useI18n();
 
   useEffect(() => {
@@ -55,22 +51,21 @@ export function SettingsOverlay({ visible, onClose, initialTab, centered }: Prop
         style={{
           position: "fixed",
           inset: 0,
-          zIndex: centered ? 998 : 50,
-          background: centered ? "rgba(0, 0, 0, 0.4)" : "transparent",
-          ...(centered ? { display: "flex", alignItems: "center", justifyContent: "center" } : {}),
+          zIndex: 50,
+          background: "transparent",
         }}
       />
       <div style={{
-        position: centered ? "fixed" : "absolute",
-        ...(centered
-          ? { top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 999 }
-          : { top: 48, right: 16, zIndex: 51 }),
+        position: "absolute",
+        top: 48,
+        right: 16,
+        zIndex: 51,
         background: "var(--bg-card)",
         borderRadius: "var(--radius-md)",
-        boxShadow: centered ? "0 12px 40px rgba(0,0,0,0.3)" : "0 8px 24px rgba(0,0,0,0.15)",
+        boxShadow: "0 8px 24px rgba(0,0,0,0.15)",
         padding: 12,
         width: 280,
-        maxHeight: centered ? "80vh" : "calc(100vh - 80px)",
+        maxHeight: "calc(100vh - 80px)",
         display: "flex",
         flexDirection: "column",
         border: "1px solid rgba(124, 92, 252, 0.1)",
@@ -90,25 +85,6 @@ export function SettingsOverlay({ visible, onClose, initialTab, centered }: Prop
           }}>
             {t("settings.title")}
           </div>
-          {centered && (
-            <button
-              onClick={onClose}
-              style={{
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                padding: 2,
-                color: "var(--text-muted)",
-                fontSize: 14,
-                lineHeight: 1,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              ✕
-            </button>
-          )}
         </div>
 
         {/* Tab bar */}
@@ -118,7 +94,7 @@ export function SettingsOverlay({ visible, onClose, initialTab, centered }: Prop
           marginBottom: 10,
           borderBottom: "1px solid var(--heat-0)",
         }}>
-          {(["general", "account", "ai", "webhooks"] as SettingsTab[]).map((tab) => (
+          {(["general", "account", "webhooks"] as SettingsTab[]).map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -164,18 +140,6 @@ export function SettingsOverlay({ visible, onClose, initialTab, centered }: Prop
               leaderboardAvailable={leaderboardAvailable}
             />
           )}
-          {activeTab === "ai" && (
-            <AiTranslationSection
-              aiKeys={prefs.ai_keys}
-              aiModel={prefs.ai_model}
-              translationProvider={prefs.translation_provider}
-              preferredCli={prefs.preferred_cli}
-              onKeysChange={(keys) => updatePrefs({ ai_keys: keys })}
-              onModelChange={(model) => updatePrefs({ ai_model: model })}
-              onTranslationProviderChange={(provider) => updatePrefs({ translation_provider: provider })}
-              onPreferredCliChange={(cli) => updatePrefs({ preferred_cli: cli })}
-            />
-          )}
           {activeTab === "webhooks" && (
             <WebhooksTab
               prefs={prefs}
@@ -193,58 +157,37 @@ export function SettingsOverlay({ visible, onClose, initialTab, centered }: Prop
         <div style={{
           display: "flex",
           alignItems: "center",
-          justifyContent: centered ? "flex-end" : "space-between",
+          justifyContent: "space-between",
         }}>
-          {!centered && (
-            <span style={{
-              fontSize: 10,
-              color: "var(--text-muted)",
-              fontWeight: 500,
-            }}>
-              v{appVersion}
-            </span>
-          )}
-          {centered ? (
-            <button
-              onClick={onClose}
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                padding: "4px 12px",
-                borderRadius: 6,
-                border: "none",
-                cursor: "pointer",
-                background: "rgba(124, 92, 252, 0.1)",
-                color: "var(--accent-purple)",
-                transition: "background 0.15s ease",
-              }}
-            >
-              {t("settings.close")}
-            </button>
-          ) : (
-            <button
-              onClick={() => invoke("quit_app")}
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                padding: "4px 12px",
-                borderRadius: 6,
-                border: "none",
-                cursor: "pointer",
-                background: "rgba(239, 68, 68, 0.1)",
-                color: "#ef4444",
-                transition: "background 0.15s ease",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = "rgba(239, 68, 68, 0.2)";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = "rgba(239, 68, 68, 0.1)";
-              }}
-            >
-              {t("settings.quit")}
-            </button>
-          )}
+          <span style={{
+            fontSize: 10,
+            color: "var(--text-muted)",
+            fontWeight: 500,
+          }}>
+            v{appVersion}
+          </span>
+          <button
+            onClick={() => invoke("quit_app")}
+            style={{
+              fontSize: 11,
+              fontWeight: 600,
+              padding: "4px 12px",
+              borderRadius: 6,
+              border: "none",
+              cursor: "pointer",
+              background: "rgba(239, 68, 68, 0.1)",
+              color: "#ef4444",
+              transition: "background 0.15s ease",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = "rgba(239, 68, 68, 0.2)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = "rgba(239, 68, 68, 0.1)";
+            }}
+          >
+            {t("settings.quit")}
+          </button>
         </div>
       </div>
     </>
@@ -1062,287 +1005,6 @@ function ConfigDirsSection({
           {message}
         </div>
       )}
-    </div>
-  );
-}
-
-/* ========== AI Translation Tab ========== */
-
-interface AiProvider {
-  id: string;
-  i18nKey: string;
-  models: { id: string; label: string }[];
-}
-
-const AI_PROVIDERS: AiProvider[] = [
-  {
-    id: "gemini",
-    i18nKey: "settings.aiKeyGemini",
-    models: [
-      { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite" },
-      { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite" },
-      { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
-      { id: "gemini-3-flash-preview", label: "Gemini 3 Flash" },
-      { id: "gemini-3.1-flash-lite-preview", label: "Gemini 3.1 Flash Lite" },
-      { id: "gemini-3.1-pro-preview", label: "Gemini 3.1 Pro" },
-    ],
-  },
-  {
-    id: "openai",
-    i18nKey: "settings.aiKeyOpenAI",
-    models: [
-      { id: "gpt-5-mini", label: "GPT-5 Mini" },
-      { id: "gpt-5.4", label: "GPT-5.4" },
-      { id: "gpt-5.4-mini", label: "GPT-5.4 Mini" },
-      { id: "gpt-5.4-nano", label: "GPT-5.4 Nano" },
-    ],
-  },
-  {
-    id: "anthropic",
-    i18nKey: "settings.aiKeyAnthropic",
-    models: [
-      { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5" },
-      { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6" },
-    ],
-  },
-  {
-    id: "kiro",
-    i18nKey: "settings.aiKeyKiro",
-    // Kiro serves Claude models too, so ids carry a `kiro/` prefix to stay
-    // distinct from the direct-Anthropic entries above (the backend strips it).
-    models: [
-      { id: "kiro/claude-haiku-4.5", label: "Kiro Haiku 4.5" },
-      { id: "kiro/claude-sonnet-4.6", label: "Kiro Sonnet 4.6" },
-      { id: "kiro/glm-5", label: "Kiro GLM-5" },
-    ],
-  },
-];
-
-function AiTranslationSection({
-  aiKeys,
-  aiModel,
-  translationProvider,
-  preferredCli,
-  onKeysChange,
-  onModelChange,
-  onTranslationProviderChange,
-  onPreferredCliChange,
-}: {
-  aiKeys?: { gemini?: string; openai?: string; anthropic?: string; kiro?: string };
-  aiModel?: string;
-  translationProvider?: string;
-  preferredCli?: string;
-  onKeysChange: (keys: { gemini?: string; openai?: string; anthropic?: string; kiro?: string }) => void;
-  onModelChange: (model: string | undefined) => void;
-  onTranslationProviderChange: (provider: string | undefined) => void;
-  onPreferredCliChange: (cli: string | undefined) => void;
-}) {
-  const cliTools = useCliTools();
-  const t = useI18n();
-  const keys = aiKeys ?? {};
-  // With no saved choice the backend picks the mode and CLI; show what it will use.
-  const fallbackCli = defaultCli(cliTools);
-  const usesCli = translatesWithCli(
-    { ai_keys: aiKeys, ai_model: aiModel, translation_provider: translationProvider },
-    fallbackCli !== undefined,
-  );
-  const selectedCli = cliTools.some((tool) => tool.available && tool.name === preferredCli) ? preferredCli : fallbackCli;
-
-  const availableModels = AI_PROVIDERS.flatMap((p) => {
-    const key = keys[p.id as keyof typeof keys];
-    return key ? p.models : [];
-  });
-
-  const handleKeyChange = (provider: string, value: string) => {
-    const trimmed = value.trim();
-    onKeysChange({ ...keys, [provider]: trimmed || undefined });
-  };
-
-  const keyInputStyle = {
-    width: "100%",
-    fontSize: 10,
-    fontWeight: 500,
-    padding: "4px 8px",
-    borderRadius: 4,
-    border: "1px solid var(--heat-1)",
-    background: "var(--heat-0)",
-    color: "var(--text-primary)",
-    outline: "none",
-    fontFamily: "monospace",
-  } as const;
-
-  return (
-    <div>
-      <div style={{
-        fontSize: 12,
-        color: "var(--text-secondary)",
-        marginBottom: 12,
-        lineHeight: 1.6,
-        padding: "10px 12px",
-        background: "rgba(124, 92, 252, 0.05)",
-        borderRadius: 8,
-        border: "1px solid rgba(124, 92, 252, 0.1)",
-      }}>
-        <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6, color: "var(--text-primary)" }}>{t("settings.aiDescription")}</div>
-        <div style={{ fontSize: 12, opacity: 0.85, whiteSpace: "pre-line", lineHeight: 1.6 }}>{t("settings.aiFeatures")}</div>
-        <div style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 4,
-          marginTop: 8,
-          fontSize: 11,
-          opacity: 0.7,
-        }}>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-          </svg>
-          <span>{t("settings.aiKeySecure")}</span>
-        </div>
-      </div>
-
-      {AI_PROVIDERS.map((provider) => {
-        const key = keys[provider.id as keyof typeof keys] ?? "";
-        return (
-          <div key={provider.id} style={{ marginBottom: 6 }}>
-            <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text-secondary)", marginBottom: 2 }}>
-              {t(provider.i18nKey)}
-            </div>
-            <input
-              type="password"
-              value={key}
-              onChange={(e) => handleKeyChange(provider.id, e.target.value)}
-              placeholder={t("settings.aiKeyPlaceholder")}
-              style={keyInputStyle}
-            />
-          </div>
-        );
-      })}
-
-      {availableModels.length > 0 ? (
-        <SettingRow label={t("settings.aiModel")}>
-          <select
-            value={aiModel ?? ""}
-            onChange={(e) => onModelChange(e.target.value || undefined)}
-            style={{
-              fontSize: 10,
-              fontWeight: 600,
-              padding: "3px 6px",
-              borderRadius: 4,
-              border: "1px solid var(--heat-1)",
-              cursor: "pointer",
-              background: "var(--heat-0)",
-              color: "var(--text-primary)",
-              outline: "none",
-              maxWidth: 140,
-            }}
-          >
-            <option value="">—</option>
-            {/* A saved model that has left the list is still in use; keep showing it. */}
-            {aiModel && !availableModels.some((m) => m.id === aiModel) && (
-              <option value={aiModel}>{aiModel}</option>
-            )}
-            {availableModels.map((m) => (
-              <option key={m.id} value={m.id}>{m.label}</option>
-            ))}
-          </select>
-        </SettingRow>
-      ) : (
-        <div style={{ fontSize: 10, color: "var(--text-muted)", fontWeight: 500, marginTop: 4 }}>
-          {t("settings.aiNoKeys")}
-        </div>
-      )}
-
-      <div style={{ marginTop: 12, borderTop: "1px solid var(--heat-1)", paddingTop: 12 }}>
-        <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text-secondary)", marginBottom: 6 }}>
-          {t("settings.translationProvider")}
-        </div>
-        <div style={{ display: "flex", gap: 12, marginBottom: 8 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, cursor: "pointer" }}>
-            <input
-              type="radio"
-              name="translationProvider"
-              value="api"
-              checked={!usesCli}
-              onChange={() => onTranslationProviderChange("api")}
-            />
-            {t("settings.translationProviderApi")}
-          </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, cursor: "pointer" }}>
-            <input
-              type="radio"
-              name="translationProvider"
-              value="cli"
-              checked={usesCli}
-              onChange={() => onTranslationProviderChange("cli")}
-            />
-            {t("settings.translationProviderCli")}
-          </label>
-        </div>
-        {usesCli && (
-          <div>
-            <div style={{ fontSize: 10, color: "var(--text-muted)", marginBottom: 8 }}>
-              {t("settings.translationProviderCliDesc")}
-            </div>
-            {!translationProvider && (
-              <div style={{ fontSize: 10, color: "var(--text-muted)", marginBottom: 8 }}>
-                {t("settings.translationProviderAuto")}
-              </div>
-            )}
-            <div style={{ marginBottom: 8 }}>
-              {cliTools.length === 0 ? (
-                <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                  {t("settings.cliNotFound")}
-                </div>
-              ) : (
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {cliTools.map((tool) => (
-                    <div key={tool.name} style={{
-                      fontSize: 10,
-                      padding: "2px 8px",
-                      borderRadius: 4,
-                      background: tool.available ? "rgba(40,167,69,0.1)" : "var(--heat-0)",
-                      border: "1px solid",
-                      borderColor: tool.available ? "rgba(40,167,69,0.3)" : "var(--heat-1)",
-                      color: tool.available ? "#28a745" : "var(--text-muted)",
-                    }}>
-                      {tool.name} {tool.available ? t("settings.cliDetected") : t("settings.cliNotFound")}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            {cliTools.some((tool) => tool.available) && (
-              <>
-                <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text-secondary)", marginBottom: 4 }}>
-                  {t("settings.preferredCli")}
-                </div>
-                <select
-                  value={selectedCli ?? ""}
-                  onChange={(e) => onPreferredCliChange(e.target.value || undefined)}
-                  style={{
-                    fontSize: 10,
-                    fontWeight: 600,
-                    padding: "3px 6px",
-                    borderRadius: 4,
-                    border: "1px solid var(--heat-1)",
-                    cursor: "pointer",
-                    background: "var(--heat-0)",
-                    color: "var(--text-primary)",
-                    outline: "none",
-                  }}
-                >
-                  {/* Only codex detected: it is never picked implicitly, so ask for a choice. */}
-                  {!selectedCli && <option value="" disabled>—</option>}
-                  {cliTools.filter((tool) => tool.available).map((tool) => (
-                    <option key={tool.name} value={tool.name}>{tool.name}</option>
-                  ))}
-                </select>
-              </>
-            )}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

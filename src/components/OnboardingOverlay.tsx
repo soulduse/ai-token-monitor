@@ -20,7 +20,6 @@ type TourStepId =
   | "heatmap"
   | "analytics"
   | "leaderboard"
-  | "chat"
   | "settings"
   | "done";
 
@@ -39,7 +38,6 @@ const STEPS: TourStep[] = [
   { id: "heatmap", anchor: "heatmap", tab: "overview" },
   { id: "analytics", anchor: "tab-analytics", tab: "analytics" },
   { id: "leaderboard", anchor: "tab-leaderboard", tab: "leaderboard" },
-  { id: "chat", anchor: "tab-chat", tab: "chat" },
   { id: "settings", anchor: "settings-button", tab: "overview" },
   { id: "done", tab: "overview" },
 ];

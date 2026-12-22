@@ -23,22 +23,18 @@ const locales: Record<Locale, Translations> = {
   fr, es, de, tr, it,
 };
 
-export const LANGUAGE_OPTIONS: { id: Locale; label: string; englishName: string }[] = [
-  { id: "en", label: "English", englishName: "English" },
-  { id: "ko", label: "한국어", englishName: "Korean" },
-  { id: "ja", label: "日本語", englishName: "Japanese" },
-  { id: "zh-CN", label: "简体中文", englishName: "Simplified Chinese" },
-  { id: "zh-TW", label: "繁體中文", englishName: "Traditional Chinese" },
-  { id: "fr", label: "Français", englishName: "French" },
-  { id: "es", label: "Español", englishName: "Spanish" },
-  { id: "de", label: "Deutsch", englishName: "German" },
-  { id: "tr", label: "Türkçe", englishName: "Turkish" },
-  { id: "it", label: "Italiano", englishName: "Italian" },
+export const LANGUAGE_OPTIONS: { id: Locale; label: string }[] = [
+  { id: "en", label: "English" },
+  { id: "ko", label: "한국어" },
+  { id: "ja", label: "日本語" },
+  { id: "zh-CN", label: "简体中文" },
+  { id: "zh-TW", label: "繁體中文" },
+  { id: "fr", label: "Français" },
+  { id: "es", label: "Español" },
+  { id: "de", label: "Deutsch" },
+  { id: "tr", label: "Türkçe" },
+  { id: "it", label: "Italiano" },
 ];
-
-export const LANGUAGE_NAMES: Record<string, string> = Object.fromEntries(
-  LANGUAGE_OPTIONS.map((l) => [l.id, l.englishName]),
-);
 
 type TFunction = (key: string, params?: Record<string, string | number>) => string;
 

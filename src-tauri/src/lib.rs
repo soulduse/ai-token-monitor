@@ -1,6 +1,4 @@
 mod agy_usage;
-mod ai_translate;
-mod cli_translate;
 mod commands;
 mod fx_rates;
 mod hydration;
@@ -1043,7 +1041,7 @@ fn show_window_native(window: &tauri::WebviewWindow) {
                 // so activating the app here does not reorder windows into
                 // another Space. Activation is REQUIRED for text input: macOS
                 // input methods only compose inside the active app — without
-                // it, Korean typing in chat degrades to raw compatibility jamo
+                // it, Korean typing in text fields degrades to raw compatibility jamo
                 // ("자모 분리", user report 2026-07-13).
                 activate_app();
                 let _: () = msg_send![ns_win, makeKeyWindow];
@@ -1325,10 +1323,7 @@ pub fn run() {
             commands::enable_usage_tracking,
             commands::get_ai_keys,
             commands::test_webhook,
-            ai_translate::translate_text,
-            ai_translate::translate_reply,
-            url_metadata::fetch_url_metadata,
-            commands::detect_cli_tools
+            url_metadata::fetch_url_metadata
         ])
         .setup(|app| {
             // Build tray icon — direct click toggle

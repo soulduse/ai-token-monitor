@@ -57,6 +57,20 @@ const SettingsContext = createContext<SettingsContextType>({
   ready: false,
 });
 
+/** Webhook credentials live in a separate encrypted file and are intentionally NOT
+ *  returned by get_preferences. Always load both: set_preferences writes
+ *  prefs.ai_keys back, so saving without them would erase the file. */
+async function loadPrefs(): Promise<UserPreferences> {
+  const prefs = await invoke<UserPreferences>("get_preferences");
+  try {
+    const keys = await invoke<UserPreferences["ai_keys"] | null>("get_ai_keys");
+    if (keys) return { ...prefs, ai_keys: keys };
+  } catch {
+    /* credentials are optional — ignore load failures */
+  }
+  return prefs;
+}
+
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState<UserPreferences>(defaultPrefs);
   const [ready, setReady] = useState(false);
@@ -65,17 +79,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const p = await invoke<UserPreferences>("get_preferences");
-        // AI keys live in a separate encrypted file and are intentionally NOT returned
-        // by get_preferences. Load them on their own and merge, so translation stays
-        // enabled across app restarts (otherwise prefs.ai_keys is always empty on launch).
-        let merged = p;
-        try {
-          const keys = await invoke<UserPreferences["ai_keys"] | null>("get_ai_keys");
-          if (keys) merged = { ...p, ai_keys: keys };
-        } catch {
-          /* keys are optional — ignore load failures */
-        }
+        const merged = await loadPrefs();
         setPrefs(merged);
         // Skip the persist effect triggered by the initial load from disk.
         skipNextPersist.current = true;
@@ -169,7 +173,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const refreshPrefs = useCallback(async () => {
     try {
-      const p = await invoke<UserPreferences>("get_preferences");
+      const p = await loadPrefs();
       skipNextPersist.current = true;
       prevConfigDirsRef.current = JSON.stringify(p.config_dirs);
       prevCodexDirsRef.current = JSON.stringify(p.codex_dirs);
