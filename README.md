@@ -7,12 +7,12 @@
 
 ![AI Token Monitor — real-time token & cost tracking for AI coding tools, right from your menu bar](docs/images/hero.png)
 
-**AI Token Monitor** is a lightweight system tray app for macOS and Windows that answers one question, all day long: *how much are my AI coding tools actually costing me?* It reads the local session logs that **Claude Code**, **Codex**, **OpenCode**, **Gemini CLI**, **GJC**, **Grok**, **Kiro**, **OmO**, **Pi**, **omp**, **Antigravity CLI**, and **Hermes Agent** already write, prices every token with per-model rates (cache reads included), and puts today's spend right next to your clock — with charts, plan-limit alerts, an opt-in leaderboard, chat, and webhook notifications one click away.
+**AI Token Monitor** is a lightweight system tray app for macOS and Windows that answers one question, all day long: *how much are my AI coding tools actually costing me?* It reads the local session logs that **Claude Code**, **Codex**, **OpenCode**, **Gemini CLI**, **GJC**, **Grok**, **Kiro**, **OmO**, **Pi**, **omp**, **Antigravity CLI**, and **Hermes Agent** already write, prices every token with per-model rates (cache reads included), and puts today's spend right next to your clock — with charts, plan-limit alerts, an opt-in leaderboard, and webhook notifications one click away.
 
 - **Zero setup** — no API keys, no proxies. If you've run Claude Code or Codex once, it just works.
 - **Spend at a glance** — live cost in the menu bar / system tray, full dashboard on click.
 - **Stay ahead of limits** — live 5-hour session & weekly plan bars, plus Discord / Slack / Telegram alerts before you hit the wall.
-- **Private by design** — 100% offline by default; leaderboard, chat, and webhooks are strictly opt-in.
+- **Private by design** — 100% offline by default; leaderboard and webhooks are strictly opt-in.
 
 <table>
   <tr>
@@ -49,7 +49,7 @@
 2. **Parses & prices locally** — a Rust engine deduplicates entries, applies per-model pricing (cache reads included), and re-aggregates the moment a file changes
 3. **Shows it everywhere** — tray cost ticker, dashboard charts, plan-limit alert bar, and optional webhook notifications
 
-Everything above happens on your machine. The app makes **zero network requests** unless you opt in to the leaderboard, chat, or webhooks — and even then only aggregated counts are shared, never code or conversation content.
+Everything above happens on your machine. The app makes **zero network requests** unless you opt in to the leaderboard or webhooks — and even then only aggregated counts are shared, never code or conversation content.
 
 ## Features
 
@@ -71,7 +71,6 @@ Everything above happens on your machine. The app makes **zero network requests*
 - **7-day TOP 10 grid** — at-a-glance ranking history
 - **Mini profile** — activity heatmap, streaks, external profile links
 - **Badges** — card / compact / flat-square styles, export as PNG / SVG / Markdown, or embed a live badge URL in your GitHub README
-- **Chat** — in-app chat for leaderboard members with mentions, replies, image attachments, unread counter, typing indicators, and AI translation
 - **AI Report (Wrapped)** — monthly/yearly recap card with top model, busiest day, and streaks
 - **Receipt view** — receipt-style usage summary for today / week / month / all-time
 - **Salary comparator** — see your monthly AI spend as a share of your salary (lattes / Netflix / chicken)
@@ -87,7 +86,6 @@ Everything above happens on your machine. The app makes **zero network requests*
 - **10 languages** — English, 한국어, 日本語, 简体中文, 繁體中文, Français, Español, Deutsch, Türkçe, Italiano
 - **Compact / full number format** — `377.0K` vs `377,000`
 - **Launch on startup** — optional auto-start on boot
-- **AI translation** — bring your own Gemini / OpenAI / Anthropic API key to translate chat messages (keys are encrypted locally)
 - **Auto-hide window** — hides when clicking outside
 
 ## Install from Source
@@ -115,7 +113,7 @@ npm run tauri build   # production build
 
 1. Launch the app — an icon appears in the system tray (macOS menu bar / Windows taskbar)
 2. Click the icon to open the dashboard
-3. Switch between **Overview**, **Analytics**, **Leaderboard**, and **Chat** tabs
+3. Switch between **Overview**, **Analytics**, and **Leaderboard** tabs
 
 ### Tabs
 
@@ -124,7 +122,6 @@ npm run tauri build   # production build
 | **Overview** | Today's summary, 7-day chart, weekly/monthly totals, 8-week heatmap, usage alert bar |
 | **Analytics** | Full-year activity graph (2D/3D), 30-day chart, model breakdown, cache efficiency |
 | **Leaderboard** | Rank against other users, 7-day TOP 10 grid, badges, mini profiles |
-| **Chat** | Realtime chat with leaderboard members — mentions, replies, images, AI translation |
 
 ### Header actions
 
@@ -138,20 +135,19 @@ The header exposes a **share** button, a **⋯ more** dropdown, and a **⚙ sett
 
 ### Settings
 
-Settings is organized into four tabs:
+Settings is organized into three tabs:
 
 | Tab | Options |
 |-----|---------|
 | **General** | Theme, language, appearance, number format, menu bar cost, launch on startup, monthly salary, usage alerts, Claude/Codex directories, Claude usage tracking (OAuth) |
 | **Account** | GitHub sign-in, leaderboard opt-in, profile links |
-| **AI** | Gemini / OpenAI / Anthropic API keys for chat translation (encrypted locally) |
 | **Webhooks** | Discord / Slack / Telegram webhook URLs, alert thresholds, monitored windows, reset notifications |
 
-### Leaderboard & chat
+### Leaderboard
 
 1. Enable **Share Usage Data** in Settings → Account
 2. Click **Sign in with GitHub**
-3. See your rank in the **Leaderboard** tab and join the **Chat** tab
+3. See your rank in the **Leaderboard** tab
 
 Shared data: daily token count, cost, messages/sessions. **No code or conversation content is shared.**
 
@@ -172,7 +168,7 @@ Shared data: daily token count, cost, messages/sessions. **No code or conversati
 | **Antigravity CLI** (`agy`, experimental) | `~/.gemini/antigravity-cli/conversations/*.db` | One SQLite db per conversation; per-call input/output tokens (thinking included) decoded from its undocumented protobuf metadata, priced with Gemini rates, dedup by response id. Cache reads are not reported by the CLI and count as 0. The Antigravity IDE's conversation files are encrypted and not supported. |
 | **Hermes Agent** | `$HERMES_HOME/state.db` (default `~/.hermes/state.db`) + `<home>/profiles/*/state.db` for `hermes profile` | Per-model usage from `session_model_usage` (incl. auxiliary calls such as compression, vision and title generation) plus the `sessions` totals it doesn't cover; uses Hermes' own actual/estimated cost. |
 
-**Network requests**: only when leaderboard/chat is opted in (sends aggregated data to Supabase) or when a webhook fires. Without these features, the app runs completely offline. AI translation keys, if set, call the provider you chose directly.
+**Network requests**: only when the leaderboard is opted in (sends aggregated data to Supabase) or when a webhook fires. Without these features, the app runs completely offline.
 
 ## Architecture
 
@@ -180,15 +176,14 @@ Shared data: daily token count, cost, messages/sessions. **No code or conversati
 ┌────────────────────────────────────┐
 │  Frontend (React 19 + Vite)        │
 │  ├── PopoverShell / Header         │
-│  ├── TabBar (4 tabs)               │
+│  ├── TabBar (3 tabs)               │
 │  ├── TodaySummary / DailyChart     │
 │  ├── ActivityGraph (2D/3D) / Heatmap│
 │  ├── ModelBreakdown / CacheEfficiency│
 │  ├── Leaderboard + Grid + Badges   │
-│  ├── Chat + MentionAutocomplete    │
 │  ├── MiniProfile / Wrapped / Receipt│
 │  ├── SalaryComparator / UsageAlertBar│
-│  └── SettingsOverlay (4 tabs)      │
+│  └── SettingsOverlay (3 tabs)      │
 ├────────────────────────────────────┤
 │  Backend (Tauri v2 / Rust)         │
 │  ├── JSONL session parsers (Claude/Codex/OpenCode)│
@@ -199,9 +194,8 @@ Shared data: daily token count, cost, messages/sessions. **No code or conversati
 │  └── Preferences + encrypted secrets│
 ├────────────────────────────────────┤
 │  External services (opt-in)        │
-│  ├── Supabase (leaderboard + chat) │
-│  ├── Discord / Slack / Telegram    │
-│  └── Gemini / OpenAI / Anthropic   │
+│  ├── Supabase (leaderboard)        │
+│  └── Discord / Slack / Telegram    │
 └────────────────────────────────────┘
 ```
 

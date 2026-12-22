@@ -7,12 +7,12 @@
 
 ![AI Token Monitor — AI 코딩 도구의 토큰·비용을 메뉴바에서 실시간 추적](images/hero.png)
 
-**AI Token Monitor**는 "내 AI 코딩 도구가 실제로 얼마나 쓰고 있지?"라는 질문에 하루 종일 답해주는 가벼운 macOS / Windows 시스템 트레이 앱입니다. **Claude Code**, **Codex**, **OpenCode**, **Gemini CLI**, **GJC**, **Grok**, **Kiro**가 이미 남기고 있는 로컬 세션 로그를 읽어 모델별 단가(캐시 읽기 포함)로 모든 토큰의 비용을 계산하고, 오늘의 지출을 시계 바로 옆에 보여줍니다. 차트, 플랜 한도 알림, 옵트인 리더보드·채팅·웹훅 알림까지 클릭 한 번 거리에 있습니다.
+**AI Token Monitor**는 "내 AI 코딩 도구가 실제로 얼마나 쓰고 있지?"라는 질문에 하루 종일 답해주는 가벼운 macOS / Windows 시스템 트레이 앱입니다. **Claude Code**, **Codex**, **OpenCode**, **Gemini CLI**, **GJC**, **Grok**, **Kiro**가 이미 남기고 있는 로컬 세션 로그를 읽어 모델별 단가(캐시 읽기 포함)로 모든 토큰의 비용을 계산하고, 오늘의 지출을 시계 바로 옆에 보여줍니다. 차트, 플랜 한도 알림, 옵트인 리더보드·웹훅 알림까지 클릭 한 번 거리에 있습니다.
 
 - **설정 제로** — API 키도 프록시도 필요 없습니다. Claude Code나 Codex를 한 번이라도 실행했다면 바로 동작합니다.
 - **지출을 한눈에** — 메뉴바/시스템 트레이에 실시간 비용 표시, 클릭하면 전체 대시보드가 열립니다.
 - **한도보다 한발 앞서** — 5시간 세션·주간 플랜 한도 바를 실시간 표시하고, 한도에 닿기 전에 Discord / Slack / Telegram으로 알립니다.
-- **프라이버시 우선 설계** — 기본은 100% 오프라인. 리더보드·채팅·웹훅은 철저히 옵트인입니다.
+- **프라이버시 우선 설계** — 기본은 100% 오프라인. 리더보드·웹훅은 철저히 옵트인입니다.
 
 | Overview | Analytics | Leaderboard |
 |:---:|:---:|:---:|
@@ -36,7 +36,7 @@
 2. **로컬에서 파싱 & 과금 계산** — Rust 엔진이 항목을 중복 제거하고 모델별 단가(캐시 읽기 포함)를 적용하며, 파일이 변경되는 즉시 재집계합니다
 3. **어디서나 표시** — 트레이 비용 표시, 대시보드 차트, 플랜 한도 알림 바, 그리고 선택적 웹훅 알림
 
-이 모든 과정은 사용자의 컴퓨터 안에서 이루어집니다. 리더보드·채팅·웹훅에 옵트인하지 않는 한 앱은 **네트워크 요청을 전혀 보내지 않으며**, 옵트인하더라도 집계된 수치만 공유될 뿐 코드나 대화 내용은 절대 공유되지 않습니다.
+이 모든 과정은 사용자의 컴퓨터 안에서 이루어집니다. 리더보드·웹훅에 옵트인하지 않는 한 앱은 **네트워크 요청을 전혀 보내지 않으며**, 옵트인하더라도 집계된 수치만 공유될 뿐 코드나 대화 내용은 절대 공유되지 않습니다.
 
 ## 주요 기능
 
@@ -58,7 +58,6 @@
 - **7일 TOP 10 그리드** — 한눈에 보는 랭킹 히스토리
 - **미니 프로필** — 활동 히트맵, 연속 접속일, 외부 프로필 링크
 - **배지** — Card / Compact / Flat Square 스타일, PNG / SVG / Markdown / 라이브 URL로 내보내 GitHub README에 임베드 가능
-- **채팅** — 리더보드 멤버용 인앱 채팅 (멘션, 답글, 이미지 첨부, 읽지 않음 배지, 타이핑 인디케이터, AI 번역)
 - **나의 AI 리포트** — 월간/연간 회고 카드 (최다 사용 모델, 가장 바쁜 하루, 연속 기록)
 - **영수증 뷰** — 오늘 / 주간 / 월간 / 전체 기간의 영수증 스타일 요약
 - **월급 비교기** — AI 지출을 월급 대비 비율(라떼/넷플릭스/치킨)로 환산
@@ -74,7 +73,6 @@
 - **10개 언어** — English, 한국어, 日本語, 简体中文, 繁體中文, Français, Español, Deutsch, Türkçe, Italiano
 - **숫자 포맷** — 약식(`377.0K`) / 전체(`377,000`) 전환
 - **자동 시작** — 부팅 시 자동 실행 옵션
-- **AI 번역** — Gemini / OpenAI / Anthropic API 키를 등록하면 채팅 메시지 번역 (키는 로컬에 암호화 저장)
 - **자동 숨김** — 창 밖 클릭 시 자동 숨김
 
 ## 소스에서 설치
@@ -102,7 +100,7 @@ npm run tauri build   # 프로덕션 빌드
 
 1. 앱을 실행하면 시스템 트레이(macOS 메뉴바 / Windows 작업 표시줄)에 아이콘이 나타납니다
 2. 아이콘을 클릭하면 사용량 대시보드가 표시됩니다
-3. **Overview**, **Analytics**, **Leaderboard**, **Chat** 탭으로 전환
+3. **Overview**, **Analytics**, **Leaderboard** 탭으로 전환
 
 ### 탭 설명
 
@@ -111,7 +109,6 @@ npm run tauri build   # 프로덕션 빌드
 | **Overview** | 오늘의 요약, 7일 차트, 주간/월간 집계, 8주 히트맵, 사용량 알림 바 |
 | **Analytics** | 연간 활동 그래프 (2D/3D), 30일 차트, 모델별 사용량, 캐시 효율 |
 | **Leaderboard** | 사용량 랭킹, 7일 TOP 10 그리드, 배지, 미니 프로필 |
-| **Chat** | 리더보드 멤버들과 실시간 채팅 — 멘션, 답글, 이미지, AI 번역 |
 
 ### 헤더 액션
 
@@ -125,20 +122,19 @@ npm run tauri build   # 프로덕션 빌드
 
 ### 설정
 
-설정은 4개의 탭으로 구성되어 있습니다:
+설정은 3개의 탭으로 구성되어 있습니다:
 
 | 탭 | 옵션 |
 |-----|------|
 | **General** | 테마, 언어, 외관, 숫자 포맷, 메뉴바 비용, 자동 시작, 월급, 사용량 알림, Claude/Codex 디렉토리, Claude 사용량 추적(OAuth) |
 | **Account** | GitHub 로그인, 리더보드 opt-in, 프로필 링크 |
-| **AI** | Gemini / OpenAI / Anthropic API 키 (채팅 번역, 로컬 암호화 저장) |
 | **Webhooks** | Discord / Slack / Telegram 웹훅 URL, 알림 임계치, 모니터링 윈도우, 리셋 알림 |
 
-### 리더보드 & 채팅
+### 리더보드
 
 1. 설정 → Account에서 "Share Usage Data" 활성화
 2. "Sign in with GitHub" 클릭
-3. Leaderboard 탭에서 순위 확인, Chat 탭에서 대화 참여
+3. Leaderboard 탭에서 순위 확인
 
 공유되는 데이터: 일별 총 토큰 수, 비용, 메시지/세션 수. **코드나 대화 내용은 공유되지 않습니다.**
 
@@ -157,7 +153,7 @@ npm run tauri build   # 프로덕션 빌드
 | **omp** (oh-my-pi) | `~/.omp/agent/sessions/*/*.jsonl` | Pi와 같은 세션 포맷(사전 계산된 비용, API 응답 ID로 중복 제거). 프로필(`~/.omp/profiles/<이름>/agent/sessions`), XDG 경로(`$XDG_DATA_HOME/omp/sessions`, 존재할 때), 각 세션 폴더 안의 서브에이전트/어드바이저 기록도 읽습니다. `PI_CODING_AGENT_DIR`/`PI_CODING_AGENT_SESSION_DIR`은 이중 집계를 막기 위해 Pi 소스에서만 읽습니다. |
 | **Antigravity CLI** (`agy`, 실험적) | `~/.gemini/antigravity-cli/conversations/*.db` | 대화별 SQLite DB에서 호출별 입력/출력 토큰(thinking 포함)을 비공개 protobuf 메타데이터로 해석하고 Gemini 단가로 계산, 응답 ID로 중복 제거합니다. 캐시 읽기는 CLI가 기록하지 않아 0으로 집계합니다. Antigravity IDE의 대화 파일은 암호화되어 지원하지 않습니다. |
 
-**네트워크 요청**: 리더보드/채팅 opt-in 시 Supabase로 집계 데이터 전송, 웹훅 발화 시 외부 전송. 이 기능을 쓰지 않으면 앱은 완전히 오프라인으로 동작합니다. AI 번역 키를 설정한 경우에만 해당 프로바이더로 직접 요청이 전송됩니다.
+**네트워크 요청**: 리더보드 opt-in 시 Supabase로 집계 데이터 전송, 웹훅 발화 시 외부 전송. 이 기능을 쓰지 않으면 앱은 완전히 오프라인으로 동작합니다.
 
 ## 아키텍처
 
@@ -165,15 +161,14 @@ npm run tauri build   # 프로덕션 빌드
 ┌────────────────────────────────────┐
 │  Frontend (React 19 + Vite)        │
 │  ├── PopoverShell / Header         │
-│  ├── TabBar (4탭)                  │
+│  ├── TabBar (3탭)                  │
 │  ├── TodaySummary / DailyChart     │
 │  ├── ActivityGraph (2D/3D) / Heatmap│
 │  ├── ModelBreakdown / CacheEfficiency│
 │  ├── Leaderboard + Grid + Badges   │
-│  ├── Chat + MentionAutocomplete    │
 │  ├── MiniProfile / Wrapped / Receipt│
 │  ├── SalaryComparator / UsageAlertBar│
-│  └── SettingsOverlay (4탭)         │
+│  └── SettingsOverlay (3탭)         │
 ├────────────────────────────────────┤
 │  Backend (Tauri v2 / Rust)         │
 │  ├── JSONL 세션 파서 (Claude/Codex/OpenCode)│
@@ -184,9 +179,8 @@ npm run tauri build   # 프로덕션 빌드
 │  └── 설정 + 암호화 시크릿          │
 ├────────────────────────────────────┤
 │  외부 서비스 (opt-in)              │
-│  ├── Supabase (리더보드 + 채팅)    │
-│  ├── Discord / Slack / Telegram    │
-│  └── Gemini / OpenAI / Anthropic   │
+│  ├── Supabase (리더보드)           │
+│  └── Discord / Slack / Telegram    │
 └────────────────────────────────────┘
 ```
 

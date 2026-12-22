@@ -22,7 +22,7 @@ export function LeaderboardUploader() {
   const { user } = useAuth();
   const { prefs } = useSettings();
   // Participation is per-account; uploading is per-device. A machine with
-  // uploads disabled still views, chats, and keeps its identity — it just
+  // uploads disabled still views and keeps its identity — it just
   // never contributes rows, so overlapping logs on another machine are not
   // counted twice.
   const optedIn = !!prefs.leaderboard_opted_in && prefs.leaderboard_upload_enabled !== false;

@@ -218,19 +218,13 @@ export interface UserPreferences {
   monthly_salary?: number;
   usage_alerts_enabled: boolean;
   usage_tracking_enabled: boolean;
+  /** Webhook credentials (named for the AI keys it used to hold as well). */
   ai_keys?: {
-    gemini?: string;
-    openai?: string;
-    anthropic?: string;
-    kiro?: string;
     webhook_discord_url?: string;
     webhook_slack_url?: string;
     webhook_telegram_bot_token?: string;
     webhook_telegram_chat_id?: string;
   };
-  ai_model?: string;
-  translation_provider?: string;
-  preferred_cli?: string;
   webhook_config?: WebhookConfig;
   autostart_enabled: boolean;
   quick_action_items: string[];

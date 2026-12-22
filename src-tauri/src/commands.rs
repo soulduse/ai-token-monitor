@@ -594,7 +594,7 @@ pub fn validate_claude_dir(path: String) -> bool {
 
 const APP_SALT: &[u8] = b"ai-token-monitor-v1";
 
-/// Cached AI keys to avoid repeated file reads.
+/// Cached webhook credentials to avoid repeated file reads.
 static AI_KEYS_CACHE: std::sync::Mutex<Option<Option<AiKeys>>> = std::sync::Mutex::new(None);
 
 fn encrypted_keys_path() -> PathBuf {
@@ -779,7 +779,7 @@ pub fn get_preferences() -> UserPreferences {
     prefs
 }
 
-/// Load AI keys from encrypted local file on-demand.
+/// Load webhook credentials from encrypted local file on-demand.
 #[tauri::command]
 pub fn get_ai_keys() -> Option<AiKeys> {
     load_ai_keys()
@@ -1168,6 +1168,9 @@ pub fn get_pricing_table() -> pricing::PricingTable {
 #[tauri::command]
 pub async fn enable_usage_tracking(app: tauri::AppHandle) -> Result<(), String> {
     let mut prefs = get_preferences();
+    // get_preferences leaves the credentials out, and set_preferences deletes the
+    // credential file when they are missing.
+    prefs.ai_keys = load_ai_keys();
     prefs.usage_tracking_enabled = true;
     set_preferences(app.clone(), prefs)?;
 
@@ -1229,11 +1232,6 @@ pub fn clear_server_history(app: tauri::AppHandle) -> Result<(), String> {
     crate::hydration::clear_store()?;
     let _ = app.emit("stats-updated", ());
     Ok(())
-}
-
-#[tauri::command]
-pub fn detect_cli_tools() -> Vec<crate::cli_translate::CliTool> {
-    crate::cli_translate::detect_available_cli_tools()
 }
 
 #[cfg(test)]

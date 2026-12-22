@@ -7,12 +7,12 @@
 
 ![AI Token Monitor — monitoraggio in tempo reale di token e costi degli strumenti di AI coding, direttamente dalla barra dei menu](images/hero.png)
 
-**AI Token Monitor** è una leggera app per la barra di sistema di macOS e Windows che risponde a una sola domanda, tutto il giorno: *quanto mi stanno costando davvero i miei strumenti di AI coding?* Legge i log di sessione locali che **Claude Code**, **Codex**, **OpenCode**, **Gemini CLI**, **GJC**, **Grok** e **Kiro** già scrivono, calcola il costo di ogni token con tariffe per modello (letture dalla cache incluse) e mostra la spesa di oggi accanto all'orologio — con grafici, avvisi sui limiti del piano, classifica opzionale, chat e notifiche webhook a un clic di distanza.
+**AI Token Monitor** è una leggera app per la barra di sistema di macOS e Windows che risponde a una sola domanda, tutto il giorno: *quanto mi stanno costando davvero i miei strumenti di AI coding?* Legge i log di sessione locali che **Claude Code**, **Codex**, **OpenCode**, **Gemini CLI**, **GJC**, **Grok** e **Kiro** già scrivono, calcola il costo di ogni token con tariffe per modello (letture dalla cache incluse) e mostra la spesa di oggi accanto all'orologio — con grafici, avvisi sui limiti del piano, classifica opzionale e notifiche webhook a un clic di distanza.
 
 - **Zero configurazione** — niente chiavi API, niente proxy. Se hai eseguito Claude Code o Codex almeno una volta, funziona subito.
 - **Spesa a colpo d'occhio** — costo in tempo reale nella barra dei menu / barra di sistema, dashboard completa con un clic.
 - **Sempre un passo avanti ai limiti** — barre live del limite di sessione (5 ore) e del piano settimanale, più avvisi Discord / Slack / Telegram prima di raggiungere il tetto.
-- **Privacy by design** — 100% offline per impostazione predefinita; classifica, chat e webhook sono rigorosamente opzionali.
+- **Privacy by design** — 100% offline per impostazione predefinita; classifica e webhook sono rigorosamente opzionali.
 
 | Overview | Analytics | Leaderboard |
 |:---:|:---:|:---:|
@@ -36,7 +36,7 @@
 2. **Analizza e calcola i costi in locale** — un motore Rust deduplica le voci, applica le tariffe per modello (letture dalla cache incluse) e riaggrega i dati non appena un file cambia
 3. **Lo mostra ovunque** — costo nella barra di sistema, grafici della dashboard, barra di avviso sui limiti del piano e notifiche webhook opzionali
 
-Tutto questo avviene sulla tua macchina. L'app **non effettua alcuna richiesta di rete** a meno che tu non attivi classifica, chat o webhook — e anche in quel caso vengono condivisi solo conteggi aggregati, mai codice o contenuti delle conversazioni.
+Tutto questo avviene sulla tua macchina. L'app **non effettua alcuna richiesta di rete** a meno che tu non attivi classifica o webhook — e anche in quel caso vengono condivisi solo conteggi aggregati, mai codice o contenuti delle conversazioni.
 
 ## Funzionalita
 
@@ -58,7 +58,6 @@ Tutto questo avviene sulla tua macchina. L'app **non effettua alcuna richiesta d
 - **Griglia TOP 10 a 7 giorni** — cronologia del ranking a colpo d'occhio
 - **Mini profilo** — heatmap attivita, serie consecutive, link a profili esterni
 - **Badge** — stili Card / Compact / Flat Square, esportazione in PNG / SVG / Markdown / URL live da incorporare nel README di GitHub
-- **Chat** — chat in-app per i membri della classifica con menzioni, risposte, allegati immagine, contatore non letti, indicatori di digitazione e traduzione AI
 - **Report AI (Wrapped)** — scheda riepilogativa mensile/annuale con modello piu usato, giorno piu attivo e serie consecutive
 - **Vista ricevuta** — riepilogo in stile ricevuta per oggi / settimana / mese / totale
 - **Comparatore stipendio** — visualizza la spesa AI mensile come percentuale del tuo stipendio (caffe latte / Netflix / pollo)
@@ -74,7 +73,6 @@ Tutto questo avviene sulla tua macchina. L'app **non effettua alcuna richiesta d
 - **10 lingue** — English, 한국어, 日本語, 简体中文, 繁體中文, Français, Español, Deutsch, Türkçe, Italiano
 - **Formato numerico compatto / esteso** — `377.0K` vs `377,000`
 - **Avvio automatico** — opzione di avvio automatico all'accensione del sistema
-- **Traduzione AI** — registra la tua chiave API Gemini / OpenAI / Anthropic per tradurre i messaggi della chat (le chiavi sono criptate localmente)
 - **Nascondi automaticamente** — la finestra si nasconde quando si clicca al di fuori
 
 ## Installazione dal codice sorgente
@@ -102,7 +100,7 @@ npm run tauri build   # build di produzione
 
 1. Avvia l'app: un'icona appare nel tray di sistema (barra dei menu macOS / barra delle applicazioni Windows)
 2. Clicca sull'icona per aprire la dashboard
-3. Passa tra le schede **Overview**, **Analytics**, **Leaderboard** e **Chat**
+3. Passa tra le schede **Overview**, **Analytics** e **Leaderboard**
 
 ### Schede
 
@@ -111,7 +109,6 @@ npm run tauri build   # build di produzione
 | **Overview** | Riepilogo odierno, grafico 7 giorni, totali settimanali/mensili, heatmap 8 settimane, barra avvisi utilizzo |
 | **Analytics** | Grafico attivita annuale (2D/3D), grafico 30 giorni, analisi per modello, efficienza cache |
 | **Leaderboard** | Classifica degli utenti, griglia TOP 10 a 7 giorni, badge, mini profili |
-| **Chat** | Chat in tempo reale con i membri della classifica — menzioni, risposte, immagini, traduzione AI |
 
 ### Azioni dell'intestazione
 
@@ -125,20 +122,19 @@ L'intestazione presenta un pulsante **condividi**, un menu a tendina **⋯ altro
 
 ### Impostazioni
 
-Le impostazioni sono organizzate in quattro schede:
+Le impostazioni sono organizzate in tre schede:
 
 | Scheda | Opzioni |
 |--------|---------|
 | **General** | Tema, lingua, aspetto, formato numerico, costo nella barra dei menu, avvio automatico, stipendio mensile, avvisi utilizzo, directory Claude/Codex, monitoraggio utilizzo Claude (OAuth) |
 | **Account** | Accesso GitHub, opt-in classifica, link profilo |
-| **AI** | Chiavi API Gemini / OpenAI / Anthropic per la traduzione in chat (criptate localmente) |
 | **Webhooks** | URL webhook Discord / Slack / Telegram, soglie di avviso, finestre monitorate, notifiche di reset |
 
-### Classifica e chat
+### Classifica
 
 1. Attiva **Share Usage Data** in Impostazioni → Account
 2. Clicca **Sign in with GitHub**
-3. Consulta la tua posizione nella scheda **Leaderboard** e partecipa alla scheda **Chat**
+3. Consulta la tua posizione nella scheda **Leaderboard**
 
 Dati condivisi: conteggio giornaliero dei token, costi, messaggi/sessioni. **Nessun codice o contenuto delle conversazioni viene condiviso.**
 
@@ -157,7 +153,7 @@ Dati condivisi: conteggio giornaliero dei token, costi, messaggi/sessioni. **Nes
 | **omp** (oh-my-pi) | `~/.omp/agent/sessions/*/*.jsonl` | Stesso formato di sessione di Pi (costo pre-calcolato, deduplicazione per ID della risposta API). Legge anche i profili (`~/.omp/profiles/<nome>/agent/sessions`), la cartella XDG (`$XDG_DATA_HOME/omp/sessions`) se esiste e le trascrizioni di subagenti/advisor nella cartella di ogni sessione. `PI_CODING_AGENT_DIR`/`PI_CODING_AGENT_SESSION_DIR` restano alla sorgente Pi per evitare doppi conteggi. |
 | **Antigravity CLI** (`agy`, sperimentale) | `~/.gemini/antigravity-cli/conversations/*.db` | Un database SQLite per conversazione; token di input/output per chiamata (ragionamento incluso) decodificati dai metadati protobuf non documentati, prezzi Gemini, deduplicazione per ID risposta. Le letture da cache non sono riportate e valgono 0. I file di conversazione dell'IDE Antigravity sono cifrati e non supportati. |
 
-**Richieste di rete**: solo quando classifica/chat sono attivati (invio dati aggregati a Supabase) o quando scatta un webhook. Senza queste funzionalita, l'app funziona completamente offline. Le chiavi di traduzione AI, se configurate, inviano richieste direttamente al provider scelto.
+**Richieste di rete**: solo quando la classifica è attivata (invio dati aggregati a Supabase) o quando scatta un webhook. Senza queste funzionalita, l'app funziona completamente offline.
 
 ## Architettura
 
@@ -165,15 +161,14 @@ Dati condivisi: conteggio giornaliero dei token, costi, messaggi/sessioni. **Nes
 ┌────────────────────────────────────┐
 │  Frontend (React 19 + Vite)        │
 │  ├── PopoverShell / Header         │
-│  ├── TabBar (4 tabs)               │
+│  ├── TabBar (3 tabs)               │
 │  ├── TodaySummary / DailyChart     │
 │  ├── ActivityGraph (2D/3D) / Heatmap│
 │  ├── ModelBreakdown / CacheEfficiency│
 │  ├── Leaderboard + Grid + Badges   │
-│  ├── Chat + MentionAutocomplete    │
 │  ├── MiniProfile / Wrapped / Receipt│
 │  ├── SalaryComparator / UsageAlertBar│
-│  └── SettingsOverlay (4 tabs)      │
+│  └── SettingsOverlay (3 tabs)      │
 ├────────────────────────────────────┤
 │  Backend (Tauri v2 / Rust)         │
 │  ├── JSONL session parsers (Claude/Codex/OpenCode)│
@@ -184,9 +179,8 @@ Dati condivisi: conteggio giornaliero dei token, costi, messaggi/sessioni. **Nes
 │  └── Preferences + encrypted secrets│
 ├────────────────────────────────────┤
 │  External services (opt-in)        │
-│  ├── Supabase (leaderboard + chat) │
-│  ├── Discord / Slack / Telegram    │
-│  └── Gemini / OpenAI / Anthropic   │
+│  ├── Supabase (leaderboard)        │
+│  └── Discord / Slack / Telegram    │
 └────────────────────────────────────┘
 ```
 

@@ -116,7 +116,7 @@ pub struct UserPreferences {
     /// Whether THIS machine uploads its usage to the leaderboard. Separate from
     /// `leaderboard_opted_in` (participation/identity): a user running the app
     /// on two machines that see overlapping logs (e.g. one syncs the other's
-    /// session files) needs to keep viewing and chatting everywhere while only
+    /// session files) needs to keep viewing everywhere while only
     /// one machine uploads — otherwise the shared usage is counted once per
     /// uploading device.
     #[serde(default = "default_true")]
@@ -191,17 +191,11 @@ pub struct UserPreferences {
     #[serde(default)]
     pub ai_keys: Option<AiKeys>,
     #[serde(default)]
-    pub ai_model: Option<String>,
-    #[serde(default)]
     pub webhook_config: Option<WebhookConfig>,
     #[serde(default)]
     pub autostart_enabled: bool,
     #[serde(default)]
     pub quick_action_items: Vec<String>,
-    #[serde(default)]
-    pub translation_provider: Option<String>,
-    #[serde(default)]
-    pub preferred_cli: Option<String>,
     /// ISO 4217 code for the "what if API" view. None = guess from UI language.
     #[serde(default)]
     pub display_currency: Option<String>,
@@ -221,16 +215,11 @@ pub struct SubscriptionOverride {
     pub amount_usd: Option<f64>,
 }
 
+/// Webhook credentials, kept in the encrypted key file. The name dates from when
+/// the file also held AI provider keys for chat translation; those entries are
+/// ignored on load and dropped on the next save.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AiKeys {
-    #[serde(default)]
-    pub gemini: Option<String>,
-    #[serde(default)]
-    pub openai: Option<String>,
-    #[serde(default)]
-    pub anthropic: Option<String>,
-    #[serde(default)]
-    pub kiro: Option<String>,
     #[serde(default)]
     pub webhook_discord_url: Option<String>,
     #[serde(default)]
@@ -243,20 +232,10 @@ pub struct AiKeys {
 
 impl AiKeys {
     pub fn has_any_key(&self) -> bool {
-        self.gemini.is_some()
-            || self.openai.is_some()
-            || self.anthropic.is_some()
-            || self.kiro.is_some()
-            || self.webhook_discord_url.is_some()
+        self.webhook_discord_url.is_some()
             || self.webhook_slack_url.is_some()
             || self.webhook_telegram_bot_token.is_some()
             || self.webhook_telegram_chat_id.is_some()
-    }
-
-    /// A key for one of the translation model providers (webhook secrets
-    /// share this store but cannot translate).
-    pub fn has_translation_key(&self) -> bool {
-        self.gemini.is_some() || self.openai.is_some() || self.anthropic.is_some() || self.kiro.is_some()
     }
 }
 
@@ -398,59 +377,38 @@ impl Default for UserPreferences {
             usage_tracking_enabled: false,
             usage_tracking_migrated: false,
             ai_keys: None,
-            ai_model: None,
             webhook_config: None,
             autostart_enabled: false,
             quick_action_items: vec![],
-            translation_provider: None,
-            preferred_cli: None,
             display_currency: None,
             subscription_override: None,
         }
     }
 }
 
-impl UserPreferences {
-    /// Whether translation runs through a local CLI. An explicit choice always
-    /// wins; with none saved, a configured API key + model keeps the API path,
-    /// and otherwise a detected CLI is used so translation works out of the box.
-    /// `cli_detected` is only probed when it can change the answer.
-    pub fn translates_with_cli(&self, api_configured: bool, cli_detected: impl FnOnce() -> bool) -> bool {
-        match self.translation_provider.as_deref() {
-            Some(provider) => provider == "cli",
-            None => !api_configured && cli_detected(),
-        }
-    }
-}
-
-#[cfg(test)]
-mod translation_provider_tests {
-    use super::UserPreferences;
-
-    fn prefs(provider: Option<&str>) -> UserPreferences {
-        UserPreferences {
-            translation_provider: provider.map(String::from),
-            ..UserPreferences::default()
-        }
-    }
-
-    #[test]
-    fn explicit_choice_is_kept() {
-        assert!(prefs(Some("cli")).translates_with_cli(true, || false));
-        assert!(!prefs(Some("api")).translates_with_cli(false, || true));
-    }
-
-    #[test]
-    fn unset_prefers_configured_api_then_detected_cli() {
-        assert!(!prefs(None).translates_with_cli(true, || panic!("CLI probe not needed")));
-        assert!(prefs(None).translates_with_cli(false, || true));
-        assert!(!prefs(None).translates_with_cli(false, || false));
-    }
-}
-
 #[cfg(test)]
 mod preferences_compat_tests {
-    use super::UserPreferences;
+    use super::{AiKeys, UserPreferences};
+
+    /// Files written while chat translation existed still carry its settings and
+    /// API keys. They must load without losing the webhook credentials.
+    #[test]
+    fn leftover_translation_settings_do_not_lose_webhook_credentials() {
+        let keys: AiKeys = serde_json::from_str(
+            r#"{"gemini":"g","openai":null,"kiro":"k","webhook_slack_url":"https://hooks.example/x"}"#,
+        )
+        .expect("old key file must parse");
+        assert_eq!(keys.webhook_slack_url.as_deref(), Some("https://hooks.example/x"));
+        assert!(keys.has_any_key());
+        assert!(!serde_json::to_string(&keys).unwrap().contains("gemini"));
+
+        let prefs: UserPreferences = serde_json::from_str(
+            r#"{"number_format":"full","show_tray_cost":false,"leaderboard_opted_in":true,
+                "ai_model":"gemini-2.5-flash","translation_provider":"cli","preferred_cli":"claude"}"#,
+        )
+        .expect("old prefs file must parse");
+        assert_eq!(prefs.number_format, "full");
+    }
 
     /// A prefs file written by an older release lacks every field added since.
     /// Any new field without `#[serde(default)]` makes the whole file fail to

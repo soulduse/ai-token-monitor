@@ -2,8 +2,6 @@ import { useState, useMemo, useEffect, useRef, type ReactNode } from "react";
 import { useCombinedStats } from "./hooks/useCombinedStats";
 import { useToday } from "./hooks/useToday";
 import { useDateNav } from "./hooks/useDateNav";
-import { useUnreadChat } from "./hooks/useUnreadChat";
-import { useChatNotification } from "./hooks/useChatNotification";
 import { getTotalTokens } from "./lib/format";
 import { SettingsProvider, useSettings } from "./contexts/SettingsContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
@@ -23,7 +21,6 @@ import { CacheEfficiency } from "./components/CacheEfficiency";
 import { Leaderboard } from "./components/Leaderboard";
 import { LeaderboardUploader } from "./components/LeaderboardUploader";
 import { ServerHistoryRestorer } from "./components/ServerHistoryRestorer";
-import { ChatRoom } from "./components/ChatRoom";
 import { ActivityGraph } from "./components/ActivityGraph";
 import { SupportBanner } from "./components/SupportBanner";
 import { SourceSelector } from "./components/SourceSelector";
@@ -45,7 +42,6 @@ import { ActivityBreakdown } from "./components/ActivityBreakdown";
 import { AnalyticsCaptureMenu } from "./components/AnalyticsCaptureMenu";
 import type { AnalyticsCaptureSection } from "./components/AnalyticsCaptureMenu";
 import { useUpdater } from "./hooks/useUpdater";
-import { setChatChannelUser, activateChatChannel } from "./realtime/chatChannel";
 
 function AnalyticsEmptyState({ message }: { message: string }) {
   return (
@@ -89,24 +85,15 @@ function AppContent() {
     includeHermes: prefs.include_hermes,
   });
   const t = useI18n();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const updater = useUpdater();
   const [activeTab, setActiveTab] = useState<TabType>("overview");
   const [analyticsSubTab, setAnalyticsSubTab] = useState<AnalyticsSubTab>("usage");
-  const [chatActivated, setChatActivated] = useState(false);
   const [leaderboardActivated, setLeaderboardActivated] = useState(false);
   const analyticsCaptureRef = useRef<HTMLDivElement>(null);
   const todayStr = useToday();
-  const { unreadCount } = useUnreadChat(activeTab === "chat", user?.id ?? null);
-
-  useChatNotification({
-    isChatActive: activeTab === "chat",
-    currentNickname: profile?.nickname ?? null,
-    currentUserId: user?.id ?? null,
-  });
 
   useEffect(() => {
-    if (activeTab === "chat") setChatActivated(true);
     if (activeTab === "leaderboard") setLeaderboardActivated(true);
   }, [activeTab]);
 
@@ -117,18 +104,6 @@ function AppContent() {
       setAnalyticsSubTab((tab) => (tab === "kiro" ? "usage" : tab));
     }
   }, [prefs.include_kiro]);
-
-  // Drive the unified chat realtime channel. Activation is gated only by
-  // login state; RLS on chat_messages/chat_reactions enforces the actual
-  // access policy on the server. This replaces three independent Realtime
-  // channels that each reconnected on every visibilitychange, fixing IO
-  // Budget exhaustion on Supabase Free/Nano.
-  useEffect(() => {
-    setChatChannelUser(user?.id ?? null);
-  }, [user?.id]);
-  useEffect(() => {
-    activateChatChannel(!!user);
-  }, [user]);
 
   // Earliest local date with data — the lower bound for day navigation.
   const minDataDate = useMemo(() => {
@@ -268,7 +243,7 @@ function AppContent() {
     <PopoverShell>
       <Header stats={stats} statsLoading={loading} updater={updater} />
       <SourceSelector />
-      <TabBar activeTab={activeTab} onChange={setActiveTab} chatBadge={unreadCount} />
+      <TabBar activeTab={activeTab} onChange={setActiveTab} />
 
       {/* Keep mounted tabs alive to avoid remount/recalculation on switch */}
       <div style={{ display: activeTab === "overview" ? "contents" : "none" }}>
@@ -375,16 +350,6 @@ function AppContent() {
           <Leaderboard minDate={minDataDate} dailyTokens={dailyTokens} />
         </div>
       )}
-
-      {/* Chat: always mounted but hidden via CSS; defers fetch until first visit */}
-      <div style={{
-        flex: 1,
-        minHeight: 0,
-        display: activeTab === "chat" ? "flex" : "none",
-        flexDirection: "column" as const,
-      }}>
-        <ChatRoom activated={chatActivated} visible={activeTab === "chat"} />
-      </div>
 
       <SupportBanner />
       <MiniProfile localDaily={stats.daily} currentUserId={user?.id ?? null} />

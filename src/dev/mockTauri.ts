@@ -10,7 +10,7 @@
  *
  * Scope note: only the Tauri IPC layer is mocked — Supabase itself stays
  * live. Signing in during a mock session performs the user's own real,
- * authenticated actions (profile upsert, chat). Fixture *stats* are blocked
+ * authenticated actions (profile upsert). Fixture *stats* are blocked
  * from upload; don't treat the rest of the session as a sandbox.
  */
 import type { AllStats, DailyUsage, UserPreferences } from "../lib/types";
@@ -296,11 +296,6 @@ export function installMockTauri(): void {
     },
     get_preferences: () => prefs,
     get_ai_keys: () => null,
-    detect_cli_tools: () => [
-      { name: "gemini", available: false },
-      { name: "claude", available: true },
-      { name: "codex", available: true },
-    ],
     get_pricing_table: () => ({
       version: "mock",
       last_updated: toLocalDateStr(new Date()),
@@ -344,18 +339,6 @@ export function installMockTauri(): void {
     save_png_to_file: () => null,
     save_capture_png: () => true,
   };
-
-  // `?mockTauri=1&mockTranslateError=<backend error>` makes both translate commands fail
-  // with that string, to QA the chat's error bar, e.g.
-  // `Claude CLI is too old for translation. Run \`claude update\` and try again.`
-  // Without it they stay unhandled (resolve null → no translation, no error).
-  const translateError = new URLSearchParams(window.location.search).get("mockTranslateError");
-  if (translateError) {
-    // CLI mode needs no key/model, so the translate buttons skip the setup popup.
-    mockPrefs.translation_provider = "cli";
-    handlers.translate_text = () => Promise.reject(translateError);
-    handlers.translate_reply = () => Promise.reject(translateError);
-  }
 
   // Tauri's event API cleanup path calls this directly (outside invoke).
   (window as unknown as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
