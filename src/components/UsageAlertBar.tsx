@@ -491,6 +491,20 @@ function formatCompactRemaining(resetsAt: number | null): string {
   return `${Math.floor(hours / 24)}d${hours % 24 ? `${hours % 24}h` : ""}`;
 }
 
+// "19:10" within a day, "11/13" beyond — short enough to sit in a gauge; the
+// tooltip carries the full date and time.
+function formatCompactResetAt(resetsAt: number | null, locale: string): string {
+  if (!resetsAt) return "";
+  const diffMs = resetsAt - Date.now();
+  if (diffMs <= 0) return "";
+  return new Intl.DateTimeFormat(
+    locale,
+    diffMs > 86_400_000
+      ? { month: "numeric", day: "numeric" }
+      : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+  ).format(resetsAt);
+}
+
 function formatAge(at: number): string {
   const mins = Math.max(0, Math.floor((Date.now() - at) / 60_000));
   if (mins < 60) return `${mins}m`;
@@ -697,13 +711,25 @@ function TeamAIPromo({ onDismiss }: { onDismiss: () => void }) {
 
 function TeamAIGauge({ window, t }: { window: TeamAIWindow | null; t: Translate }) {
   const pct = window ? Math.min(Math.max(window.utilization, 0), 100) : 0;
-  const remaining = window ? formatCompactRemaining(window.resets_at) : "";
+  const { prefs } = useSettings();
+  const resetLabel = !window
+    ? ""
+    : prefs.reset_time_format === "absolute"
+      ? formatCompactResetAt(window.resets_at, prefs.language)
+      : formatCompactRemaining(window.resets_at);
+  // The tooltip always carries both forms, so the date is one hover away even
+  // while the gauges count down.
+  const resetsAt = window?.resets_at ? new Date(window.resets_at).toISOString() : null;
+  const tooltip = new Set([
+    formatResetTime(resetsAt, t, "absolute", prefs.language),
+    formatResetTime(resetsAt, t),
+  ]);
   const percent = window ? `${Math.round(pct)}%` : "–";
   const color = getBarColor(pct);
 
   return (
     <div
-      title={window?.resets_at ? formatResetTime(new Date(window.resets_at).toISOString(), t) : undefined}
+      title={resetsAt ? [...tooltip].join("\n") : undefined}
       style={{
         position: "relative",
         height: 20,
@@ -740,8 +766,8 @@ function TeamAIGauge({ window, t }: { window: TeamAIWindow | null; t: Translate 
         whiteSpace: "nowrap",
       }}>
         {percent}
-        {remaining && (
-          <span style={{ fontSize: 9.5, fontWeight: 500, opacity: 0.85 }}>{remaining}</span>
+        {resetLabel && (
+          <span style={{ fontSize: 9.5, fontWeight: 500, opacity: 0.85 }}>{resetLabel}</span>
         )}
       </span>
     </div>
@@ -1043,6 +1069,7 @@ function TeamAIUsageSection({
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           {status}
+          <ResetFormatButton />
           <RedactButton level={redact} onChange={(level) => updatePrefs({ teamai_redact: level })} />
           <RefreshButton refreshing={false} cooldown={0} onRefresh={onRefresh} />
         </div>
