@@ -9,13 +9,14 @@
 //! - `steps.metadata`, one row per step:
 //!   - field 1 = `Timestamp { 1: unix seconds, 2: nanos }`
 //!   - field 9 = per-model-call usage, present only on steps that called a
-//!     model: `1` model enum, `2` input tokens, `3` output tokens (thinking
-//!     `9` + response `10`), `11` response id
+//!     model: `1` model enum, `2` uncached input tokens, `3` output tokens
+//!     (thinking `9` + response `10`), `5` cache-read tokens (absent when
+//!     nothing was cached), `11` response id
 //! - `gen_metadata.data`, one row per generation: field 3 holds the request,
 //!   with `3.28` = model name (`gemini-3.5-flash-low`) and `3.1` = the same
 //!   model enum, so each db carries its own enum → name map
 //!
-//! No cached-token field has been observed, so cache reads count as 0. The
+//! No cache-write field has been observed, so cache writes count as 0. The
 //! Antigravity IDE's `~/.gemini/antigravity/conversations/*.pb` files are
 //! encrypted and are not read.
 //!
@@ -76,8 +77,27 @@ struct AgyEntry {
     date: String,  // "YYYY-MM-DD" local timezone
     model: String, // normalized, effort suffix stripped
     session_id: String,
-    input_tokens: u64,
+    input_tokens: u64,  // uncached
     output_tokens: u64, // thinking + response
+    cache_read_tokens: u64,
+}
+
+impl AgyEntry {
+    /// Full prompt size (uncached + cached), which picks the long-context tier.
+    fn prompt_tokens(&self) -> u64 {
+        self.input_tokens + self.cache_read_tokens
+    }
+
+    fn total_tokens(&self) -> u64 {
+        self.prompt_tokens() + self.output_tokens
+    }
+
+    fn cost_usd(&self) -> f64 {
+        let (input_rate, output_rate, cache_read_rate) = rates(&self.model, self.prompt_tokens());
+        (self.input_tokens as f64 / 1_000_000.0) * input_rate
+            + (self.output_tokens as f64 / 1_000_000.0) * output_rate
+            + (self.cache_read_tokens as f64 / 1_000_000.0) * cache_read_rate
+    }
 }
 
 // --- Dir resolution ---
@@ -319,7 +339,8 @@ fn conversation_entries<'a>(
         };
         let input = usage.varint(2).unwrap_or(0);
         let output = usage.varint(3).unwrap_or(0);
-        if input == 0 && output == 0 {
+        let cache_read = usage.varint(5).unwrap_or(0);
+        if input == 0 && output == 0 && cache_read == 0 {
             continue;
         }
         let Some(date) = step
@@ -349,6 +370,7 @@ fn conversation_entries<'a>(
                 session_id: session_id.to_string(),
                 input_tokens: input,
                 output_tokens: output,
+                cache_read_tokens: cache_read,
             },
         ));
     }
@@ -356,12 +378,15 @@ fn conversation_entries<'a>(
 }
 
 /// `gemini-3.5-flash-extra-low` → `gemini-3-5-flash`: the suffix is the
-/// thinking level picked in the CLI, not a separately priced model.
+/// thinking level picked in the CLI, not a separately priced model. Some names
+/// also carry a `-tiered` serving label before it
+/// (`gemini-4-hydrogen-tiered-high`), which is the same model at the same price.
 fn normalize_model(name: &str) -> String {
     let mut base = name;
     for suffix in [
         "-extra-low",
         "-extra-high",
+        "-xhigh",
         "-minimal",
         "-low",
         "-medium",
@@ -372,7 +397,7 @@ fn normalize_model(name: &str) -> String {
             break;
         }
     }
-    pricing::normalize_model_id(base)
+    pricing::normalize_model_id(base.strip_suffix("-tiered").unwrap_or(base))
 }
 
 fn local_date(secs: i64) -> Option<String> {
@@ -382,21 +407,21 @@ fn local_date(secs: i64) -> Option<String> {
         .map(|dt| dt.format("%Y-%m-%d").to_string())
 }
 
-/// Per-request (input, output) rates in USD per million tokens. Antigravity
+/// Per-request (input, output, cache read) rates in USD per million tokens. Antigravity
 /// defaults to Gemini, so anything not recognizably Claude/GPT (including the
 /// `agy` fallback) is priced from the Gemini table. Every path applies the
-/// model's long-context tier (Gemini Pro >200K, GPT >272K, Haiku 5.5 >100K);
-/// agy records no separate cache counts, so `input_tokens` is the prompt size.
-fn rates(model: &str, input_tokens: u64) -> (f64, f64) {
+/// model's long-context tier (Gemini Pro >200K, GPT >272K, Haiku 5.5 >100K),
+/// chosen from the full prompt, cached tokens included.
+fn rates(model: &str, prompt_tokens: u64) -> (f64, f64, f64) {
     let other_vendor = ["claude", "sonnet", "opus", "haiku", "gpt"]
         .iter()
         .any(|family| model.contains(family));
     if other_vendor {
-        let (input, output, _, _) = pricing::get_opencode_pricing(model).tier_for(input_tokens);
-        (input, output)
+        let (input, output, cache_read, _) =
+            pricing::get_opencode_pricing(model).tier_for(prompt_tokens);
+        (input, output, cache_read)
     } else {
-        let (input, output, _) = pricing::get_gemini_pricing(model).tier_for(input_tokens);
-        (input, output)
+        pricing::get_gemini_pricing(model).tier_for(prompt_tokens)
     }
 }
 
@@ -413,9 +438,7 @@ fn build_stats(entries: &HashMap<String, AgyEntry>) -> AllStats {
             first_date = Some(entry.date.clone());
         }
 
-        let (input_rate, output_rate) = rates(&entry.model, entry.input_tokens);
-        let cost = (entry.input_tokens as f64 / 1_000_000.0) * input_rate
-            + (entry.output_tokens as f64 / 1_000_000.0) * output_rate;
+        let cost = entry.cost_usd();
 
         let daily = daily_map
             .entry(entry.date.clone())
@@ -437,8 +460,8 @@ fn build_stats(entries: &HashMap<String, AgyEntry>) -> AllStats {
         daily.messages += 1;
         daily.input_tokens += entry.input_tokens;
         daily.output_tokens += entry.output_tokens;
-        *daily.tokens.entry(entry.model.clone()).or_insert(0) +=
-            entry.input_tokens + entry.output_tokens;
+        daily.cache_read_tokens += entry.cache_read_tokens;
+        *daily.tokens.entry(entry.model.clone()).or_insert(0) += entry.total_tokens();
         daily_sessions
             .entry(entry.date.clone())
             .or_default()
@@ -455,6 +478,7 @@ fn build_stats(entries: &HashMap<String, AgyEntry>) -> AllStats {
             });
         model.input_tokens += entry.input_tokens;
         model.output_tokens += entry.output_tokens;
+        model.cache_read += entry.cache_read_tokens;
         model.cost_usd += cost;
     }
 
@@ -718,6 +742,7 @@ mod tests {
                 session_id: "44d7110b".into(),
                 input_tokens: 17535,
                 output_tokens: 130,
+                cache_read_tokens: 0,
             }
         );
         assert_eq!(
@@ -746,6 +771,15 @@ mod tests {
             "gemini-3-5-flash-lite"
         );
         assert_eq!(normalize_model("gemini-3.1-pro-high"), "gemini-3-1-pro");
+        assert_eq!(normalize_model("gemini-4-neon-xhigh"), "gemini-4-neon");
+        assert_eq!(
+            normalize_model("gemini-4-hydrogen-tiered-high"),
+            "gemini-4-hydrogen"
+        );
+        assert_eq!(
+            normalize_model("gemini-3.8-flash-tiered"),
+            "gemini-3-8-flash"
+        );
 
         let flash = pricing::get_gemini_pricing("gemini-3-5-flash");
         let lite = pricing::get_gemini_pricing("gemini-3-5-flash-lite");
@@ -759,10 +793,70 @@ mod tests {
     /// must get that model's long-context rate like the Gemini path does.
     #[test]
     fn other_vendor_requests_use_long_context_tier() {
-        assert_eq!(rates("gpt-5-4", 272_000), (2.50, 15.0));
-        assert_eq!(rates("gpt-5-4", 300_000), (5.0, 22.5));
-        assert_eq!(rates("claude-haiku-5-5", 100_000), (0.10, 0.50));
-        assert_eq!(rates("claude-haiku-5-5", 150_000), (0.50, 2.50));
+        let in_out = |model, prompt| {
+            let (input, output, _) = rates(model, prompt);
+            (input, output)
+        };
+        assert_eq!(in_out("gpt-5-4", 272_000), (2.50, 15.0));
+        assert_eq!(in_out("gpt-5-4", 300_000), (5.0, 22.5));
+        assert_eq!(in_out("claude-haiku-5-5", 100_000), (0.10, 0.50));
+        assert_eq!(in_out("claude-haiku-5-5", 150_000), (0.50, 2.50));
+    }
+
+    /// Real `ModelUsage` bytes from an Antigravity 2.x db (issue #256).
+    #[test]
+    fn decodes_cache_read_tokens() {
+        let usage = [
+            0x08, 0x93, 0x0b, 0x10, 0xee, 0xcb, 0x01, 0x18, 0xe4, 0x02, 0x28, 0x8d, 0x83, 0x01,
+            0x30, 0x18, 0x48, 0xb0, 0x01, 0x50, 0xb4, 0x01,
+        ];
+        let step = [
+            bfield(1, &vfield(1, secs_on("2026-12-01"))),
+            bfield(9, &usage),
+        ]
+        .concat();
+        let generations = [generation(1427, "gemini-4-neon-medium")];
+        let entries = conversation_entries(
+            "c1",
+            generations.iter().map(|g| g.as_slice()),
+            [(0, step.as_slice())].into_iter(),
+        );
+
+        assert_eq!(entries.len(), 1);
+        let entry = &entries[0].1;
+        assert_eq!(
+            (
+                entry.input_tokens,
+                entry.output_tokens,
+                entry.cache_read_tokens
+            ),
+            (26094, 356, 16781)
+        );
+
+        let stats = build_stats(&HashMap::from([("k".to_string(), entry.clone())]));
+        let daily = &stats.daily[0];
+        assert_eq!(daily.input_tokens, 26094, "input stays uncached");
+        assert_eq!(daily.cache_read_tokens, 16781);
+        assert_eq!(daily.tokens["gemini-4-neon"], 26094 + 356 + 16781);
+        assert_eq!(stats.model_usage["gemini-4-neon"].cache_read, 16781);
+    }
+
+    /// 100K uncached + 150K cached is a 250K prompt: over Gemini Pro's 200K
+    /// threshold even though neither part is.
+    #[test]
+    fn cached_tokens_count_toward_the_long_context_tier() {
+        let entry = AgyEntry {
+            date: "2026-12-01".into(),
+            model: "gemini-3-1-pro".into(),
+            session_id: "c1".into(),
+            input_tokens: 100_000,
+            output_tokens: 1_000,
+            cache_read_tokens: 150_000,
+        };
+        let p = pricing::get_gemini_pricing("gemini-3-1-pro");
+        assert!(p.high_input > p.input);
+        let expected = 0.1 * p.high_input + 0.001 * p.high_output + 0.15 * p.high_cache_read;
+        assert!((entry.cost_usd() - expected).abs() < 1e-12);
     }
 
     /// Fixture dbs built with the real schema: two conversations, a response
