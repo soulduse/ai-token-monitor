@@ -21,6 +21,7 @@ export const PROVIDER_COLORS: Record<LeaderboardView, string> = {
   kiro: "#7c5cfc",
   omo: "#0ea5e9",
   hermes: "#0d9488",
+  agy: "#4285f4",
   combined: "#6366f1",
 };
 
@@ -35,6 +36,7 @@ export const PROVIDER_LABELS: Record<LeaderboardView, string> = {
   kiro: "Kiro",
   omo: "OmO",
   hermes: "Hermes",
+  agy: "Antigravity",
   combined: "Claude + Codex",
 };
 

@@ -11,6 +11,7 @@ const PROVIDER_COLORS: Record<string, string> = {
   kiro: "#7c5cfc",
   omo: "#0ea5e9",
   hermes: "#0d9488",
+  agy: "#4285f4",
   combined: "#6366f1",
 };
 
@@ -25,6 +26,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   kiro: "Kiro",
   omo: "OmO",
   hermes: "Hermes",
+  agy: "Antigravity",
   combined: "Claude + Codex",
 };
 
@@ -34,7 +36,7 @@ const PERIOD_LABELS: Record<string, string> = {
   month: "This Month",
 };
 
-const VALID_PROVIDERS = new Set(["claude", "codex", "opencode", "kimi", "glm", "gjc", "grok", "kiro", "omo", "hermes", "combined"]);
+const VALID_PROVIDERS = new Set(["claude", "codex", "opencode", "kimi", "glm", "gjc", "grok", "kiro", "omo", "hermes", "agy", "combined"]);
 // Virtual views summing several stored providers. Must match the expansion in
 // get_badge_rank / get_leaderboard_entries (20261023000000_leaderboard_combined_view.sql).
 const VIEW_PROVIDERS: Record<string, string[]> = {

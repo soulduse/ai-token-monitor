@@ -173,6 +173,7 @@ function LeaderboardContent({ user, minDate, dailyTokens }: { user: User; minDat
   if (prefs.include_kiro) availableProviders.push("kiro");
   if (prefs.include_omo) availableProviders.push("omo");
   if (prefs.include_hermes) availableProviders.push("hermes");
+  if (prefs.include_agy) availableProviders.push("agy");
   // Default to claude if nothing enabled
   if (availableProviders.length === 0) availableProviders.push("claude");
 

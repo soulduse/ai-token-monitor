@@ -39,6 +39,7 @@ export function LeaderboardUploader() {
   const { stats: kiroStats } = useTokenStats("kiro");
   const { stats: omoStats } = useTokenStats("omo");
   const { stats: hermesStats } = useTokenStats("hermes");
+  const { stats: agyStats } = useTokenStats("agy");
 
   const claude = useSnapshotUploader({
     stats: prefs.include_claude ? claudeStats : null,
@@ -103,6 +104,13 @@ export function LeaderboardUploader() {
     provider: "hermes",
   });
 
+  const agy = useSnapshotUploader({
+    stats: prefs.include_agy ? agyStats : null,
+    user,
+    optedIn,
+    provider: "agy",
+  });
+
   const runners = useMemo<Partial<Record<LeaderboardProvider, BackfillRunner>>>(
     () => ({
       claude: prefs.include_claude && claude.ready ? claude.manualBackfill : undefined,
@@ -115,6 +123,7 @@ export function LeaderboardUploader() {
       kiro: prefs.include_kiro && kiro.ready ? kiro.manualBackfill : undefined,
       omo: prefs.include_omo && omo.ready ? omo.manualBackfill : undefined,
       hermes: prefs.include_hermes && hermes.ready ? hermes.manualBackfill : undefined,
+      agy: prefs.include_agy && agy.ready ? agy.manualBackfill : undefined,
     }),
     [
       prefs.include_claude,
@@ -127,6 +136,7 @@ export function LeaderboardUploader() {
       prefs.include_kiro,
       prefs.include_omo,
       prefs.include_hermes,
+      prefs.include_agy,
       claude.ready,
       codex.ready,
       opencode.ready,
@@ -137,6 +147,7 @@ export function LeaderboardUploader() {
       kiro.ready,
       omo.ready,
       hermes.ready,
+      agy.ready,
       claude.manualBackfill,
       codex.manualBackfill,
       opencode.manualBackfill,
@@ -147,6 +158,7 @@ export function LeaderboardUploader() {
       kiro.manualBackfill,
       omo.manualBackfill,
       hermes.manualBackfill,
+      agy.manualBackfill,
     ],
   );
 
