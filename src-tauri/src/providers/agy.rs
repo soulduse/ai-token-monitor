@@ -1,10 +1,15 @@
-//! Antigravity CLI (`agy`) provider — EXPERIMENTAL.
+//! Antigravity (`agy`) provider — EXPERIMENTAL.
 //!
-//! The CLI keeps one SQLite db per conversation at
-//! `~/.gemini/antigravity-cli/conversations/<uuid>.db` (WAL mode). Usage lives
-//! in undocumented protobuf blobs, decoded here by field number. The layout
-//! below was reverse-engineered from real conversations (agy, 2026-07) and
-//! checked against itself (output = thinking + response on every call):
+//! Antigravity CLI, Desktop App, and IDE keep one SQLite db per conversation
+//! (WAL mode) under:
+//! - `~/.gemini/antigravity-cli/conversations/<uuid>.db` (CLI)
+//! - `~/.gemini/antigravity/conversations/<uuid>.db` (Desktop App)
+//! - `~/.gemini/antigravity-ide/conversations/<uuid>.db` (IDE)
+//!
+//! Usage lives in undocumented protobuf blobs, decoded here by field number.
+//! The layout below was reverse-engineered from real conversations (agy,
+//! 2026-07) and Desktop App dbs (2026-12), and checked against itself
+//! (output = thinking + response on every call):
 //!
 //! - `steps.metadata`, one row per step:
 //!   - field 1 = `Timestamp { 1: unix seconds, 2: nanos }`
@@ -12,13 +17,16 @@
 //!     model: `1` model enum, `2` uncached input tokens, `3` output tokens
 //!     (thinking `9` + response `10`), `5` cache-read tokens (absent when
 //!     nothing was cached), `11` response id
-//! - `gen_metadata.data`, one row per generation: field 3 holds the request,
-//!   with `3.28` = model name (`gemini-3.5-flash-low`) and `3.1` = the same
-//!   model enum, so each db carries its own enum → name map
+//! - `gen_metadata.data`, one row per generation:
+//!   - field 3 holds the request, with `3.28` = model name
+//!     (`gemini-3.5-flash-low`) and `3.1` = the same model enum, so each db
+//!     carries its own enum → name map
+//!   - field 1 (`chatModel`) holds Desktop fallbacks when a model switch is
+//!     absent from field 3: `1.3` = model enum, `1.19` = served model slug
+//!     (`gemini-4-neon`), `1.21` = display name fallback (`Gemini 4 Neon (High)`)
 //!
-//! No cache-write field has been observed, so cache writes count as 0. The
-//! Antigravity IDE's `~/.gemini/antigravity/conversations/*.pb` files are
-//! encrypted and are not read.
+//! No cache-write field has been observed, so cache writes count as 0. Legacy
+//! encrypted `~/.gemini/antigravity/conversations/*.pb` files are ignored.
 //!
 //! If the format changes, a db that has generations but yields no usage is
 //! logged once and contributes nothing — never a guessed number.
@@ -102,35 +110,50 @@ impl AgyEntry {
 
 // --- Dir resolution ---
 
-fn conversations_dir(home: &Path) -> PathBuf {
-    home.join(".gemini")
-        .join("antigravity-cli")
-        .join("conversations")
+fn conversations_dirs(home: &Path) -> Vec<PathBuf> {
+    let gemini = home.join(".gemini");
+    vec![
+        gemini.join("antigravity-cli").join("conversations"),
+        gemini.join("antigravity").join("conversations"),
+        gemini.join("antigravity-ide").join("conversations"),
+    ]
 }
 
-/// The conversations dir, for the file watcher, when it exists.
+fn has_db_files(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .any(|e| e.path().extension().and_then(|ext| ext.to_str()) == Some("db"))
+}
+
+/// All existing Antigravity conversations dirs, for the file watcher.
 pub fn watch_dirs() -> Vec<PathBuf> {
-    let dir = conversations_dir(&dirs::home_dir().unwrap_or_default());
-    if dir.is_dir() {
-        vec![dir]
-    } else {
-        Vec::new()
-    }
+    conversations_dirs(&dirs::home_dir().unwrap_or_default())
+        .into_iter()
+        .filter(|dir| dir.is_dir())
+        .collect()
 }
 
 // --- Provider ---
 
 pub struct AgyProvider {
-    dir: PathBuf,
+    dirs: Vec<PathBuf>,
 }
 
 impl AgyProvider {
     pub fn new() -> Self {
-        Self::with_dir(conversations_dir(&dirs::home_dir().unwrap_or_default()))
+        Self::with_dirs(conversations_dirs(&dirs::home_dir().unwrap_or_default()))
     }
 
+    fn with_dirs(dirs: Vec<PathBuf>) -> Self {
+        Self { dirs }
+    }
+
+    #[cfg(test)]
     fn with_dir(dir: PathBuf) -> Self {
-        Self { dir }
+        Self::with_dirs(vec![dir])
     }
 
     fn collect_file_meta(&self) -> HashMap<PathBuf, DbMeta> {
@@ -140,16 +163,18 @@ impl AgyProvider {
                 .unwrap_or((SystemTime::UNIX_EPOCH, 0))
         };
         let mut meta = HashMap::new();
-        let Ok(entries) = fs::read_dir(&self.dir) else {
-            return meta;
-        };
-        for path in entries.flatten().map(|e| e.path()) {
-            if path.extension().and_then(|e| e.to_str()) != Some("db") {
+        for dir in &self.dirs {
+            let Ok(entries) = fs::read_dir(dir) else {
                 continue;
+            };
+            for path in entries.flatten().map(|e| e.path()) {
+                if path.extension().and_then(|e| e.to_str()) != Some("db") {
+                    continue;
+                }
+                let mut wal = path.clone().into_os_string();
+                wal.push("-wal");
+                meta.insert(path.clone(), (stat(&path), stat(Path::new(&wal))));
             }
-            let mut wal = path.clone().into_os_string();
-            wal.push("-wal");
-            meta.insert(path.clone(), (stat(&path), stat(Path::new(&wal))));
         }
         meta
     }
@@ -224,7 +249,7 @@ impl Default for AgyProvider {
 
 impl TokenProvider for AgyProvider {
     fn name(&self) -> &str {
-        "Antigravity CLI"
+        "Antigravity"
     }
 
     fn fetch_stats(&self) -> Result<AllStats, String> {
@@ -245,14 +270,14 @@ impl TokenProvider for AgyProvider {
             if let Some(ref cached) = *lock_unpoisoned(&STATS_CACHE) {
                 return Ok(cached.stats.clone());
             }
-            return Err("Antigravity CLI stats computation in progress".to_string());
+            return Err("Antigravity stats computation in progress".to_string());
         };
 
         self.do_fetch_stats()
     }
 
     fn is_available(&self) -> bool {
-        self.dir.is_dir()
+        self.dirs.iter().any(|dir| has_db_files(dir))
     }
 }
 
@@ -314,20 +339,44 @@ fn conversation_entries<'a>(
     steps: impl Iterator<Item = (i64, &'a [u8])>,
 ) -> Vec<(String, AgyEntry)> {
     let mut models: HashMap<u64, String> = HashMap::new();
+    let mut served_models: HashMap<u64, String> = HashMap::new();
+    let mut display_models: HashMap<u64, String> = HashMap::new();
     let mut primary: Option<String> = None;
+    let mut primary_served: Option<String> = None;
+    let mut primary_display: Option<String> = None;
     for blob in generations {
-        let Some(request) = Fields::parse(blob).and_then(|f| f.message(3)) else {
+        let Some(gen) = Fields::parse(blob) else {
             continue;
         };
-        let Some(name) = request.string(28).filter(|n| !n.is_empty()) else {
-            continue;
-        };
-        let model = normalize_model(name);
-        if let Some(id) = request.varint(1) {
-            models.entry(id).or_insert_with(|| model.clone());
+        if let Some(request) = gen.message(3) {
+            if let Some(name) = request.string(28).filter(|n| !n.is_empty()) {
+                let model = normalize_model(name);
+                if let Some(id) = request.varint(1) {
+                    models.entry(id).or_insert_with(|| model.clone());
+                }
+                primary.get_or_insert(model);
+            }
         }
-        primary.get_or_insert(model);
+        // Desktop dbs record switched/served model identity in `chatModel`
+        // (field 1): 1.3 = enum, 1.19 = served slug, 1.21 = display fallback.
+        if let Some(chat_model) = gen.message(1) {
+            let id = chat_model.varint(3);
+            if let Some(name) = chat_model.string(19).filter(|n| !n.is_empty()) {
+                let model = normalize_model(name);
+                if let Some(id) = id {
+                    served_models.entry(id).or_insert_with(|| model.clone());
+                }
+                primary_served.get_or_insert(model);
+            } else if let Some(name) = chat_model.string(21).filter(|n| !n.is_empty()) {
+                let model = normalize_model(name);
+                if let Some(id) = id {
+                    display_models.entry(id).or_insert_with(|| model.clone());
+                }
+                primary_display.get_or_insert(model);
+            }
+        }
     }
+    let primary = primary.or(primary_served).or(primary_display);
 
     let mut entries = Vec::new();
     for (idx, blob) in steps {
@@ -354,7 +403,13 @@ fn conversation_entries<'a>(
         // generation row; bill them as the conversation's model.
         let model = usage
             .varint(1)
-            .and_then(|id| models.get(&id).cloned())
+            .and_then(|id| {
+                models
+                    .get(&id)
+                    .or_else(|| served_models.get(&id))
+                    .or_else(|| display_models.get(&id))
+                    .cloned()
+            })
             .or_else(|| primary.clone())
             .unwrap_or_else(|| "agy".to_string());
         let key = usage
@@ -379,10 +434,16 @@ fn conversation_entries<'a>(
 
 /// `gemini-3.5-flash-extra-low` → `gemini-3-5-flash`: the suffix is the
 /// thinking level picked in the CLI, not a separately priced model. Some names
-/// also carry a `-tiered` serving label before it
-/// (`gemini-4-hydrogen-tiered-high`), which is the same model at the same price.
+/// also carry a `-tiered`, `-trial`, or `-thinking` label, and Desktop `1.21`
+/// display names carry trailing qualifiers like `Gemini 4 Neon (High)`.
 fn normalize_model(name: &str) -> String {
-    let mut base = name;
+    let trimmed = name.trim();
+    let without_paren = match trimmed.rfind(" (") {
+        Some(idx) if trimmed.ends_with(')') => &trimmed[..idx],
+        _ => trimmed,
+    };
+    let lower = without_paren.to_ascii_lowercase().replace(' ', "-");
+    let mut base = lower.as_str();
     for suffix in [
         "-extra-low",
         "-extra-high",
@@ -397,7 +458,13 @@ fn normalize_model(name: &str) -> String {
             break;
         }
     }
-    pricing::normalize_model_id(base.strip_suffix("-tiered").unwrap_or(base))
+    for suffix in ["-tiered", "-trial", "-thinking"] {
+        if let Some(stripped) = base.strip_suffix(suffix) {
+            base = stripped;
+            break;
+        }
+    }
+    pricing::normalize_model_id(base)
 }
 
 fn local_date(secs: i64) -> Option<String> {
@@ -591,6 +658,8 @@ fn read_varint(buf: &mut &[u8]) -> Option<u64> {
 mod tests {
     use super::*;
 
+    static TEST_CACHE_LOCK: Mutex<()> = Mutex::new(());
+
     // --- Encoder for fixtures ---
 
     fn varint(mut v: u64) -> Vec<u8> {
@@ -780,6 +849,26 @@ mod tests {
             normalize_model("gemini-3.8-flash-tiered"),
             "gemini-3-8-flash"
         );
+        assert_eq!(
+            normalize_model("gemini-4-neon-trial"),
+            "gemini-4-neon"
+        );
+        assert_eq!(
+            normalize_model("claude-opus-4-6-thinking"),
+            "claude-opus-4-6"
+        );
+        assert_eq!(
+            normalize_model("Gemini 4 Neon (High)"),
+            "gemini-4-neon"
+        );
+        assert_eq!(
+            normalize_model("Gemini 4 Carbon (Medium)"),
+            "gemini-4-carbon"
+        );
+        assert_eq!(
+            normalize_model("Gemini 3.1 Pro (Thinking)"),
+            "gemini-3-1-pro"
+        );
 
         let flash = pricing::get_gemini_pricing("gemini-3-5-flash");
         let lite = pricing::get_gemini_pricing("gemini-3-5-flash-lite");
@@ -911,6 +1000,8 @@ mod tests {
         );
         fs::write(dir.join("notes.txt"), "ignored").unwrap();
 
+        let _cache_guard = lock_unpoisoned(&TEST_CACHE_LOCK);
+        *lock_unpoisoned(&STATS_CACHE) = None;
         let provider = AgyProvider::with_dir(dir.clone());
         assert!(provider.is_available());
         let stats = provider.do_fetch_stats().unwrap();
@@ -931,5 +1022,164 @@ mod tests {
         assert!(!AgyProvider::with_dir(dir.join("missing")).is_available());
         let _ = fs::remove_dir_all(&dir);
         *lock_unpoisoned(&STATS_CACHE) = None;
+    }
+
+    fn generation_with_chat_model(
+        model_enum: u64,
+        request_name: Option<&str>,
+        served_name: Option<&str>,
+        display_name: Option<&str>,
+    ) -> Vec<u8> {
+        let mut chat_model = vfield(3, model_enum);
+        if let Some(s) = served_name {
+            chat_model.extend(bfield(19, s.as_bytes()));
+        }
+        if let Some(d) = display_name {
+            chat_model.extend(bfield(21, d.as_bytes()));
+        }
+        let mut blob = bfield(1, &chat_model);
+        if let Some(r) = request_name {
+            let request = [vfield(1, model_enum), bfield(28, r.as_bytes())].concat();
+            blob.extend(bfield(3, &request));
+        }
+        blob
+    }
+
+    #[test]
+    fn resolves_desktop_model_fallbacks_without_misattributing_switches() {
+        let day = secs_on("2026-12-20");
+        let generations = [
+            // Enum 1532 has both 3.28 and 1.19; 3.28 wins.
+            generation_with_chat_model(
+                1532,
+                Some("gemini-4-neon-high"),
+                Some("gemini-4-carbon"),
+                Some("Gemini 4 Carbon (High)"),
+            ),
+            // Enum 1525 appears only in chatModel 1.19 (no field 3).
+            generation_with_chat_model(
+                1525,
+                None,
+                Some("gemini-4-hydrogen"),
+                Some("Gemini 4 Hydrogen (High)"),
+            ),
+            // Enum 1437 appears only in chatModel 1.21 (no field 3, no 1.19).
+            generation_with_chat_model(1437, None, None, Some("Gemini 4 Carbon (Medium)")),
+        ];
+        let steps = [
+            (0, model_step(day, 1532, 100, 0, 10, "r-neon")),
+            (1, model_step(day, 1525, 200, 0, 20, "r-hydrogen")),
+            (2, model_step(day, 1437, 300, 0, 30, "r-carbon")),
+            (3, model_step(day, 9999, 50, 0, 5, "r-aux")),
+        ];
+        let entries = conversation_entries(
+            "desktop-conv",
+            generations.iter().map(|g| g.as_slice()),
+            steps.iter().map(|(i, b)| (*i, b.as_slice())),
+        );
+
+        let by_key: HashMap<_, _> = entries.into_iter().collect();
+        assert_eq!(by_key["r-neon"].model, "gemini-4-neon");
+        assert_eq!(by_key["r-hydrogen"].model, "gemini-4-hydrogen");
+        assert_eq!(by_key["r-carbon"].model, "gemini-4-carbon");
+        assert_eq!(
+            by_key["r-aux"].model, "gemini-4-neon",
+            "unknown enum falls back to primary (3.28)"
+        );
+    }
+
+    #[test]
+    fn discovers_multiple_roots_ignores_pb_and_dedups_across_roots() {
+        let home = std::env::temp_dir().join(format!("agy-multi-root-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let dirs = conversations_dirs(&home);
+        assert_eq!(dirs.len(), 3);
+        for d in &dirs {
+            fs::create_dir_all(d).unwrap();
+        }
+
+        let write_db = |path: &Path, generations: &[Vec<u8>], steps: &[Vec<u8>]| {
+            let conn = Connection::open(path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE `steps` (`idx` integer,`metadata` blob,PRIMARY KEY (`idx`));
+                 CREATE TABLE `gen_metadata` (`idx` integer,`data` blob,PRIMARY KEY (`idx`));",
+            )
+            .unwrap();
+            for (i, g) in generations.iter().enumerate() {
+                conn.execute(
+                    "INSERT INTO gen_metadata (idx, data) VALUES (?1, ?2)",
+                    rusqlite::params![i as i64, g],
+                )
+                .unwrap();
+            }
+            for (i, s) in steps.iter().enumerate() {
+                conn.execute(
+                    "INSERT INTO steps (idx, metadata) VALUES (?1, ?2)",
+                    rusqlite::params![i as i64, s],
+                )
+                .unwrap();
+            }
+        };
+
+        let day = secs_on("2026-12-20");
+        // CLI root
+        write_db(
+            &dirs[0].join("cli.db"),
+            &[generation(1532, "gemini-4-neon-high")],
+            &[
+                model_step(day, 1532, 1000, 0, 100, "shared-id"),
+                model_step(day, 1532, 500, 0, 50, "cli-only"),
+            ],
+        );
+        // Desktop root: duplicate response_id + new call + legacy encrypted .pb
+        write_db(
+            &dirs[1].join("desktop.db"),
+            &[generation_with_chat_model(
+                1525,
+                None,
+                Some("gemini-4-hydrogen"),
+                None,
+            )],
+            &[
+                model_step(day, 1525, 1000, 0, 100, "shared-id"),
+                model_step(day, 1525, 2000, 0, 200, "desktop-only"),
+            ],
+        );
+        fs::write(dirs[1].join("legacy.pb"), b"\x93\xac\xae\x2d").unwrap();
+        // IDE root
+        write_db(
+            &dirs[2].join("ide.db"),
+            &[generation(1437, "gemini-4-carbon-medium")],
+            &[model_step(day, 1437, 3000, 0, 300, "ide-only")],
+        );
+
+        let _cache_guard = lock_unpoisoned(&TEST_CACHE_LOCK);
+        *lock_unpoisoned(&STATS_CACHE) = None;
+        let provider = AgyProvider::with_dirs(dirs);
+        assert!(provider.is_available());
+        let stats = provider.do_fetch_stats().unwrap();
+
+        assert_eq!(stats.total_messages, 4, "shared-id counts once across roots");
+        let input: u64 = stats.daily.iter().map(|d| d.input_tokens).sum();
+        let output: u64 = stats.daily.iter().map(|d| d.output_tokens).sum();
+        assert_eq!((input, output), (6500, 650));
+        assert!(stats.model_usage.contains_key("gemini-4-neon"));
+        assert!(stats.model_usage.contains_key("gemini-4-hydrogen"));
+        assert!(stats.model_usage.contains_key("gemini-4-carbon"));
+
+        let _ = fs::remove_dir_all(&home);
+        *lock_unpoisoned(&STATS_CACHE) = None;
+    }
+
+    #[test]
+    fn is_available_requires_db_files_not_just_pb() {
+        let dir = std::env::temp_dir().join(format!("agy-pb-only-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("legacy.pb"), b"\x93\xac\xae\x2d").unwrap();
+
+        assert!(!AgyProvider::with_dir(dir.clone()).is_available());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
