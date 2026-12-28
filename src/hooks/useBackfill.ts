@@ -10,7 +10,7 @@ import {
 } from "../lib/backfillRegistry";
 import type { LeaderboardProvider } from "../lib/types";
 
-const PROVIDERS: LeaderboardProvider[] = ["claude", "codex", "opencode", "kimi", "glm", "gjc", "grok", "kiro", "omo", "hermes"];
+const PROVIDERS: LeaderboardProvider[] = ["claude", "codex", "opencode", "kimi", "glm", "gjc", "grok", "kiro", "omo", "hermes", "agy"];
 
 function activeProviders(prefs: {
   include_claude: boolean;
@@ -23,6 +23,7 @@ function activeProviders(prefs: {
   include_kiro: boolean;
   include_omo: boolean;
   include_hermes: boolean;
+  include_agy: boolean;
 }): LeaderboardProvider[] {
   // Keyed lookup rather than an if-chain: the chain's final `return` doubled as
   // the default case, so adding a provider to PROVIDERS without also adding its
@@ -39,6 +40,7 @@ function activeProviders(prefs: {
     kiro: prefs.include_kiro,
     omo: prefs.include_omo,
     hermes: prefs.include_hermes,
+    agy: prefs.include_agy,
   };
   return PROVIDERS.filter((p) => enabled[p]);
 }
