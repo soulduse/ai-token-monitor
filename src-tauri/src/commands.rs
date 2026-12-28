@@ -391,9 +391,12 @@ pub fn is_pi_available() -> bool {
 pub async fn get_agy_stats(app: tauri::AppHandle) -> Result<AllStats, String> {
     let result = tauri::async_runtime::spawn_blocking(|| {
         let provider = AgyProvider::new();
-        if !provider.is_available() {
-            return Err("Antigravity CLI stats not available".to_string());
+        if !provider.is_available() && !agy_usage::is_cli_available() {
+            return Err("Antigravity stats not available".to_string());
         }
+        // When `agy` CLI is installed without local conversation `.db` files yet,
+        // `fetch_stats()` still returns an empty `AllStats` and warms the cache
+        // so the tray stays warm while live quota bars render.
         provider.fetch_stats()
     })
     .await
@@ -411,7 +414,7 @@ pub async fn get_agy_stats(app: tauri::AppHandle) -> Result<AllStats, String> {
 
 #[tauri::command]
 pub fn is_agy_available() -> bool {
-    AgyProvider::new().is_available()
+    AgyProvider::new().is_available() || agy_usage::is_cli_available()
 }
 
 #[tauri::command]

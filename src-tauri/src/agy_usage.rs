@@ -207,8 +207,19 @@ fn agy_candidates() -> Vec<PathBuf> {
     dirs.into_iter().map(|d| d.join(name)).collect()
 }
 
+fn find_cli_in(candidates: &[PathBuf]) -> Option<PathBuf> {
+    candidates.iter().find(|p| p.is_file()).cloned()
+}
+
+/// True when the `agy` CLI binary exists in a known install location, even if
+/// no local conversation `.db` files exist yet (e.g. Desktop-only or cloud
+/// remote-agent users).
+pub fn is_cli_available() -> bool {
+    find_cli_in(&agy_candidates()).is_some()
+}
+
 fn fetch() -> Option<String> {
-    let path = agy_candidates().into_iter().find(|p| p.is_file())?;
+    let path = find_cli_in(&agy_candidates())?;
     let mut cmd = Command::new(&path);
     // No console window flashing on Windows, and a process group on Unix so a
     // timeout takes down anything the CLI spawned.
@@ -355,5 +366,23 @@ mod tests {
         let json = r#"{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-11T00:00:00Z"}]}]}}}"#;
         let now = DateTime::parse_from_rfc3339("2026-12-12T00:00:00Z").unwrap().with_timezone(&Utc);
         assert_eq!(parse_usage(json).unwrap().into_stale(now), None);
+    }
+
+    #[test]
+    fn find_cli_in_returns_first_existing_file() {
+        let dir = std::env::temp_dir().join(format!("agy-cli-find-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("missing-agy");
+        let existing = dir.join("agy");
+        std::fs::write(&existing, b"").unwrap();
+
+        assert_eq!(find_cli_in(&[missing.clone(), dir.clone()]), None);
+        assert_eq!(
+            find_cli_in(&[missing, dir.clone(), existing.clone()]),
+            Some(existing)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
