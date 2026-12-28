@@ -592,8 +592,8 @@ fn get_all_watch_dirs() -> Vec<PathBuf> {
         dirs.extend(providers::pi::watch_dirs());
     }
 
-    // Antigravity CLI: one SQLite db (+ WAL) per conversation in a flat
-    // conversations dir; gated like Pi.
+    // Antigravity (CLI, Desktop App, IDE): one SQLite db (+ WAL) per
+    // conversation in each flat conversations dir; gated like Pi.
     if prefs.include_agy {
         dirs.extend(providers::agy::watch_dirs());
     }
